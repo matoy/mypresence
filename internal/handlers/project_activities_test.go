@@ -986,7 +986,7 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 		calls++
 		gotRawQuery = r.URL.RawQuery
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"issues": [
 				{
 					"key": "INT-2780",
@@ -1008,7 +1008,7 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 				}
 			],
 			"isLast": true
-		}`)) //nolint:errcheck
+		}`))
 	}))
 	defer jiraSrv.Close()
 

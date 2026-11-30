@@ -180,7 +180,7 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 		seenJQLs = append(seenJQLs, r.URL.Query().Get("jql"))
 		seenRawQueries = append(seenRawQueries, r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"issues": [
 				{
 					"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
@@ -198,7 +198,7 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 				}
 			],
 			"isLast": true
-		}`)) //nolint:errcheck
+		}`))
 	}))
 	defer server.Close()
 
