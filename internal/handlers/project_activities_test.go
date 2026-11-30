@@ -3,12 +3,17 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/matoy/mypresence/internal/config"
+	"github.com/matoy/mypresence/internal/i18n"
 	"github.com/matoy/mypresence/internal/middleware"
 	"github.com/matoy/mypresence/internal/models"
 )
@@ -722,5 +727,180 @@ func TestSetDayActivities_RequireCommentValidation(t *testing.T) {
 	middleware.Auth(d, http.HandlerFunc(h.SetDayActivities)).ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 for Jira activity with empty comment, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestProjectsReport_ActivitiesView_DateRangeAndMultiTeam(t *testing.T) {
+	d := newExtraTestDB(t)
+	var captured map[string]interface{}
+	h := &ProjectsHandler{
+		DB: d,
+		Render: func(w http.ResponseWriter, r *http.Request, page string, data interface{}) {
+			captured = data.(map[string]interface{})
+		},
+	}
+
+	tid1, _ := d.CreateTeamWithDetails("Alpha Manual", "ALP", true, false)
+	tid2, _ := d.CreateTeamWithDetails("Beta Manual", "BET", true, false)
+	tid3, _ := d.CreateTeamWithDetails("Unled Manual", "UNL", true, false)
+	leaderID, tok := createActivityTestUser(t, d, "multileader@test.com")
+	u1, _ := d.CreateLocalUser("m1@test.com", "Alice M1", "password1")
+	u2, _ := d.CreateLocalUser("m2@test.com", "Bob M2", "password1")
+	u3, _ := d.CreateLocalUser("m3@test.com", "Carol M3", "password1")
+	d.AddTeamMember(tid1, u1)                    //nolint:errcheck
+	d.AddTeamMember(tid2, u2)                    //nolint:errcheck
+	d.AddTeamMember(tid3, u3)                    //nolint:errcheck
+	d.SetTeamLeaders(tid1, []int64{leaderID})    //nolint:errcheck
+	d.SetTeamLeaders(tid2, []int64{leaderID})    //nolint:errcheck
+	d.CreateProjectActivity(u1, "2026-04-28", models.ActivityTypeJira, "ALP-1", "April Ticket", "work", 100)
+	d.CreateProjectActivity(u2, "2026-05-05", models.ActivityTypeServiceNow, "", "", "INC-10", 50)
+	d.CreateProjectActivity(u3, "2026-05-05", models.ActivityTypeOther, "", "", "should not leak", 100)
+
+	// 1. Default multi-team leader request with cross-month date_from/date_to -> AllTeamsMode=true
+	req := httptest.NewRequest(http.MethodGet, "/admin/projects-report?view=activities&date_from=2026-04-15&date_to=2026-05-15", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportPage)).ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if captured["AllTeamsMode"] != true {
+		t.Errorf("expected AllTeamsMode=true for multi-team leader, got %v", captured["AllTeamsMode"])
+	}
+	if captured["IsRestrictedLeader"] != true {
+		t.Errorf("expected IsRestrictedLeader=true, got %v", captured["IsRestrictedLeader"])
+	}
+	if captured["IsRange"] != true || captured["FilterDateFrom"] != "2026-04-15" || captured["FilterDateTo"] != "2026-05-15" {
+		t.Errorf("unexpected range params: isRange=%v from=%v to=%v", captured["IsRange"], captured["FilterDateFrom"], captured["FilterDateTo"])
+	}
+	acts := captured["Activities"].([]models.ProjectActivity)
+	if len(acts) != 2 {
+		t.Fatalf("expected 2 activities across both led teams & months, got %d: %+v", len(acts), acts)
+	}
+	for _, a := range acts {
+		if a.UserID == u3 {
+			t.Fatalf("unled team activity leaked into multi-team leader report")
+		}
+	}
+
+	// 2. Explicit team selection narrows scope and disables AllTeamsMode
+	req2 := httptest.NewRequest(http.MethodGet, "/admin/projects-report?view=activities&team="+strconvI64(tid1)+"&date_from=2026-04-15&date_to=2026-05-15", nil)
+	req2.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w2 := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportPage)).ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w2.Code)
+	}
+	if captured["AllTeamsMode"] != false || captured["SelectedTeamID"] != tid1 {
+		t.Errorf("expected single team %d with AllTeamsMode=false, got team=%v all=%v", tid1, captured["SelectedTeamID"], captured["AllTeamsMode"])
+	}
+	acts2 := captured["Activities"].([]models.ProjectActivity)
+	if len(acts2) != 1 || acts2[0].JiraKey != "ALP-1" {
+		t.Errorf("expected only ALP-1 from team 1, got %+v", acts2)
+	}
+
+	// 3. API endpoint with ?team=all and range
+	reqAPI := httptest.NewRequest(http.MethodGet, "/api/projects-report?view=activities&team=all&date_from=2026-04-01&date_to=2026-05-31", nil)
+	reqAPI.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	wAPI := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportAPI)).ServeHTTP(wAPI, reqAPI)
+	if wAPI.Code != http.StatusOK {
+		t.Fatalf("expected 200 on API, got %d: %s", wAPI.Code, wAPI.Body.String())
+	}
+	var out map[string]interface{}
+	if err := json.Unmarshal(wAPI.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal api json: %v", err)
+	}
+	if out["all_teams"] != true || out["is_range"] != true || out["start_date"] != "2026-04-01" || out["end_date"] != "2026-05-31" {
+		t.Errorf("unexpected API metadata: %+v", out)
+	}
+	apiActs := out["activities"].([]interface{})
+	if len(apiActs) != 2 {
+		t.Errorf("expected 2 API activities across range, got %d", len(apiActs))
+	}
+}
+
+func TestAdminProjectsReportTemplate_ActivitiesViewRendersSynthesis(t *testing.T) {
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	tplPath := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "../../web/templates/admin_projects_report.html"))
+	tplBytes, err := os.ReadFile(tplPath)
+	if err != nil {
+		t.Fatalf("read admin_projects_report template: %v", err)
+	}
+	funcMap := buildActivityTemplateFuncMap()
+	funcMap["json"] = func(v interface{}) template.JS {
+		b, _ := json.Marshal(v)
+		return template.JS(b) //nolint:gosec
+	}
+	tmpl, err := template.New("admin_projects_report.html").Funcs(funcMap).Parse(string(tplBytes))
+	if err != nil {
+		t.Fatalf("parse admin_projects_report template: %v", err)
+	}
+
+	acts := []models.ProjectActivity{
+		{ID: 1, UserID: 1, UserName: "Alice Dupont", Date: "2026-05-04", ActivityType: models.ActivityTypeJira, JiraKey: "PRJ-10", JiraTitle: "Feature A", Comment: "dev", Percentage: 100},
+		{ID: 2, UserID: 2, UserName: "Bob Martin", Date: "2026-05-05", ActivityType: models.ActivityTypeServiceNow, Comment: "INC-1", Percentage: 50},
+	}
+
+	root := models.PageData{
+		T: i18n.T("fr"),
+		Data: map[string]interface{}{
+			"ViewMode":           "activities",
+			"ManualTeams":        []models.Team{{ID: 1, Name: "Team A"}, {ID: 2, Name: "Team B"}},
+			"SelectedTeamID":     int64(0),
+			"SelectedDomainID":   int64(0),
+			"AllTeamsMode":       true,
+			"IsRestrictedLeader": true,
+			"DomainGroups":       []domainGroupView{},
+			"ExtraLedTeams":      []models.Team{},
+			"IsDomainManager":    false,
+			"Activities":         acts,
+			"ActivityYear":       2026,
+			"ActivityMonth":      5,
+			"IsRange":            true,
+			"FilterDateFrom":     "2026-05-01",
+			"FilterDateTo":       "2026-05-31",
+			"PeriodStartDay":     1,
+			"PeriodStartMonth":   5,
+			"PeriodStartYear":    2026,
+			"PeriodEndDay":       31,
+			"PeriodEndMonth":     5,
+			"PeriodEndYear":      2026,
+			"PrevDateFrom":       "2026-03-31",
+			"PrevDateTo":         "2026-04-30",
+			"NextDateFrom":       "2026-06-01",
+			"NextDateTo":         "2026-07-01",
+			"PrevYear":           2026,
+			"PrevMonth":          4,
+			"NextYear":           2026,
+			"NextMonth":          6,
+			"JiraBaseURL":        "https://jira.example.com",
+			"ShowProjectsTab":    true,
+			"ShowTasksTab":       true,
+		},
+	}
+
+	var out bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&out, "content", root); err != nil {
+		t.Fatalf("execute admin_projects_report content template: %v", err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`id="activities-report-data"`,
+		`x-data="activitiesReportApp()"`,
+		`id="activities-kpi-cards"`,
+		`id="jira-tickets-summary"`,
+		`id="collaborators-summary"`,
+		`id="daily-detail-section"`,
+		`id="team-activities-table"`,
+		`PRJ-10`,
+		`Toutes mes équipes`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected rendered template to contain %q", want)
+		}
 	}
 }

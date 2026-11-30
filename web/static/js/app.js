@@ -1964,3 +1964,508 @@ function notificationToasts(initialNotifs) {
     };
 }
 
+// ============================================================
+// Projects Activities Synthetic Report (Alpine.js)
+// ============================================================
+function activitiesReportApp() {
+    return {
+        activities: [],
+        jiraBaseURL: '',
+        filterDateFrom: '',
+        filterDateTo: '',
+        dateFrom: '',
+        dateTo: '',
+        isRange: false,
+        year: new Date().getFullYear(),
+        month: new Date().getMonth() + 1,
+        selectedDomainID: 0,
+        selectedTeamID: 0,
+        allTeamsMode: false,
+
+        filterUser: '',
+        filterType: '',
+        filterRef: '',
+        filterComment: '',
+        expandedTickets: {},
+        showDetail: false,
+
+        init() {
+            const el = document.getElementById('activities-report-data');
+            if (el) {
+                try {
+                    const data = JSON.parse(el.textContent || '{}');
+                    this.activities = Array.isArray(data.activities) ? data.activities : [];
+                    this.jiraBaseURL = data.jiraBaseURL || '';
+                    this.filterDateFrom = data.filterDateFrom || '';
+                    this.filterDateTo = data.filterDateTo || '';
+                    this.dateFrom = this.filterDateFrom;
+                    this.dateTo = this.filterDateTo;
+                    this.isRange = !!data.isRange;
+                    this.year = data.year || this.year;
+                    this.month = data.month || this.month;
+                    this.selectedDomainID = data.selectedDomainID || 0;
+                    this.selectedTeamID = data.selectedTeamID || 0;
+                    this.allTeamsMode = !!data.allTeamsMode;
+                } catch (e) {
+                    console.error('Failed to parse activities report data:', e);
+                }
+            }
+            const params = new URLSearchParams(window.location.search);
+            this.filterUser = params.get('user') || '';
+            this.filterType = params.get('type') || '';
+            this.filterRef = params.get('ref') || '';
+            this.filterComment = params.get('comment') || '';
+        },
+
+        get hasActiveFilters() {
+            return !!(this.filterUser.trim() || this.filterType || this.filterRef.trim() || this.filterComment.trim());
+        },
+
+        syncFiltersToURL() {
+            const url = new URL(window.location.href);
+            const setOrDel = (key, val) => {
+                const v = (val || '').trim();
+                if (v) {
+                    url.searchParams.set(key, v);
+                } else {
+                    url.searchParams.delete(key);
+                }
+            };
+            setOrDel('user', this.filterUser);
+            setOrDel('type', this.filterType);
+            setOrDel('ref', this.filterRef);
+            setOrDel('comment', this.filterComment);
+            window.history.replaceState(null, '', url.toString());
+        },
+
+        appendFilterParams(params) {
+            if (this.filterUser.trim()) params.set('user', this.filterUser.trim());
+            if (this.filterType) params.set('type', this.filterType);
+            if (this.filterRef.trim()) params.set('ref', this.filterRef.trim());
+            if (this.filterComment.trim()) params.set('comment', this.filterComment.trim());
+        },
+
+        appendScopeParams(params) {
+            if (this.selectedDomainID > 0) {
+                params.set('domain', String(this.selectedDomainID));
+            } else if (this.allTeamsMode) {
+                params.set('team', 'all');
+            } else if (this.selectedTeamID > 0) {
+                params.set('team', String(this.selectedTeamID));
+            }
+        },
+
+        buildReportURL(opts) {
+            const params = new URLSearchParams();
+            params.set('view', 'activities');
+            if (opts && opts.scopeKind && opts.scopeValue) {
+                params.set(opts.scopeKind, String(opts.scopeValue));
+            } else {
+                this.appendScopeParams(params);
+            }
+            if (opts && opts.resetRange) {
+                params.set('year', String(this.year));
+                params.set('month', String(this.month));
+            } else if (opts && opts.dateFrom && opts.dateTo) {
+                params.set('date_from', opts.dateFrom);
+                params.set('date_to', opts.dateTo);
+            } else if (opts && opts.year && opts.month) {
+                params.set('year', String(opts.year));
+                params.set('month', String(opts.month));
+            } else if (this.isRange && this.filterDateFrom && this.filterDateTo) {
+                params.set('date_from', this.filterDateFrom);
+                params.set('date_to', this.filterDateTo);
+            } else {
+                params.set('year', String(this.year));
+                params.set('month', String(this.month));
+            }
+            this.appendFilterParams(params);
+            return '/admin/projects-report?' + params.toString();
+        },
+
+        changeScope(kind, id) {
+            window.location.href = this.buildReportURL({ scopeKind: kind, scopeValue: id });
+        },
+
+        applyDateRange() {
+            const from = (this.dateFrom || '').trim();
+            const to = (this.dateTo || '').trim();
+            if (!from && !to) {
+                this.resetDateRange();
+                return;
+            }
+            window.location.href = this.buildReportURL({
+                dateFrom: from || to,
+                dateTo: to || from
+            });
+        },
+
+        resetDateRange() {
+            window.location.href = this.buildReportURL({ resetRange: true });
+        },
+
+        navigatePeriod(periodOpts) {
+            window.location.href = this.buildReportURL(periodOpts);
+        },
+
+        get filteredActivities() {
+            const userQ = this.filterUser.trim().toLowerCase();
+            const typeQ = this.filterType;
+            const refQ = this.filterRef.trim().toLowerCase();
+            const commentQ = this.filterComment.trim().toLowerCase();
+
+            return this.activities.filter((a) => {
+                if (userQ && !(a.user_name || '').toLowerCase().includes(userQ)) return false;
+                if (typeQ && a.activity_type !== typeQ) return false;
+                if (refQ) {
+                    const refText = ((a.jira_key || '') + ' ' + (a.jira_title || '')).toLowerCase();
+                    if (!refText.includes(refQ)) return false;
+                }
+                if (commentQ && !(a.comment || '').toLowerCase().includes(commentQ)) return false;
+                return true;
+            });
+        },
+
+        get summary() {
+            const rows = this.filteredActivities;
+            let totalPct = 0;
+            const byType = {
+                jira: { pctSum: 0, entries: 0, days: 0, pct: 0 },
+                servicenow: { pctSum: 0, entries: 0, days: 0, pct: 0 },
+                other: { pctSum: 0, entries: 0, days: 0, pct: 0 }
+            };
+            const userIDs = new Set();
+            const jiraKeys = new Set();
+
+            for (const a of rows) {
+                const p = Number(a.percentage) || 0;
+                totalPct += p;
+                if (a.user_id) userIDs.add(a.user_id);
+                else if (a.user_name) userIDs.add(a.user_name);
+
+                const t = byType[a.activity_type] ? a.activity_type : 'other';
+                byType[t].pctSum += p;
+                byType[t].entries += 1;
+                if (t === 'jira') {
+                    const key = (a.jira_key || '').trim();
+                    if (key) jiraKeys.add(key);
+                }
+            }
+
+            const totalDays = totalPct / 100;
+            for (const t of ['jira', 'servicenow', 'other']) {
+                byType[t].days = byType[t].pctSum / 100;
+                byType[t].pct = totalPct > 0 ? (byType[t].pctSum / totalPct) * 100 : 0;
+            }
+
+            return {
+                totalDays,
+                totalEntries: rows.length,
+                activeCollaborators: userIDs.size,
+                jiraTicketCount: jiraKeys.size,
+                jira: byType.jira,
+                servicenow: byType.servicenow,
+                other: byType.other
+            };
+        },
+
+        get jiraTickets() {
+            const rows = this.filteredActivities;
+            const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
+            let jiraTotalPct = 0;
+            const map = new Map();
+
+            for (const a of rows) {
+                if (a.activity_type !== 'jira') continue;
+                const p = Number(a.percentage) || 0;
+                jiraTotalPct += p;
+                const key = (a.jira_key || '').trim() || '—';
+                let item = map.get(key);
+                if (!item) {
+                    item = {
+                        key,
+                        title: (a.jira_title || '').trim(),
+                        pctSum: 0,
+                        usersMap: new Map(),
+                        entries: []
+                    };
+                    map.set(key, item);
+                } else if (!item.title && a.jira_title) {
+                    item.title = a.jira_title.trim();
+                }
+                item.pctSum += p;
+                item.entries.push(a);
+
+                const uKey = a.user_id || a.user_name || 'unknown';
+                let u = item.usersMap.get(uKey);
+                if (!u) {
+                    u = {
+                        userId: a.user_id || 0,
+                        userName: a.user_name || '',
+                        pctSum: 0,
+                        entriesCount: 0
+                    };
+                    item.usersMap.set(uKey, u);
+                }
+                u.pctSum += p;
+                u.entriesCount += 1;
+            }
+
+            const result = [];
+            for (const item of map.values()) {
+                const days = item.pctSum / 100;
+                const byUser = Array.from(item.usersMap.values())
+                    .map((u) => ({
+                        userId: u.userId,
+                        userName: u.userName,
+                        days: u.pctSum / 100,
+                        entriesCount: u.entriesCount
+                    }))
+                    .sort((a, b) => (b.days - a.days) || a.userName.localeCompare(b.userName));
+
+                const entries = item.entries.slice().sort((a, b) => {
+                    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+                    return (a.user_name || '').localeCompare(b.user_name || '');
+                });
+
+                result.push({
+                    key: item.key,
+                    title: item.title,
+                    days,
+                    pctOfTotal: totalPct > 0 ? (item.pctSum / totalPct) * 100 : 0,
+                    pctOfJira: jiraTotalPct > 0 ? (item.pctSum / jiraTotalPct) * 100 : 0,
+                    contributorsCount: byUser.length,
+                    byUser,
+                    entries
+                });
+            }
+
+            return result.sort((a, b) => (b.days - a.days) || a.key.localeCompare(b.key));
+        },
+
+        get collaborators() {
+            const rows = this.filteredActivities;
+            const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
+            const map = new Map();
+
+            for (const a of rows) {
+                const uKey = a.user_id || a.user_name || 'unknown';
+                let item = map.get(uKey);
+                if (!item) {
+                    item = {
+                        userId: a.user_id || 0,
+                        userName: a.user_name || '',
+                        jiraPctSum: 0,
+                        snPctSum: 0,
+                        otherPctSum: 0,
+                        totalPctSum: 0,
+                        entriesCount: 0
+                    };
+                    map.set(uKey, item);
+                }
+                const p = Number(a.percentage) || 0;
+                item.totalPctSum += p;
+                item.entriesCount += 1;
+                if (a.activity_type === 'jira') item.jiraPctSum += p;
+                else if (a.activity_type === 'servicenow') item.snPctSum += p;
+                else item.otherPctSum += p;
+            }
+
+            const result = [];
+            for (const item of map.values()) {
+                const t = item.totalPctSum;
+                result.push({
+                    userId: item.userId,
+                    userName: item.userName,
+                    jiraDays: item.jiraPctSum / 100,
+                    snDays: item.snPctSum / 100,
+                    otherDays: item.otherPctSum / 100,
+                    totalDays: t / 100,
+                    pctOfTotal: totalPct > 0 ? (t / totalPct) * 100 : 0,
+                    jiraShare: t > 0 ? (item.jiraPctSum / t) * 100 : 0,
+                    snShare: t > 0 ? (item.snPctSum / t) * 100 : 0,
+                    otherShare: t > 0 ? (item.otherPctSum / t) * 100 : 0,
+                    entriesCount: item.entriesCount
+                });
+            }
+
+            return result.sort((a, b) => (b.totalDays - a.totalDays) || a.userName.localeCompare(b.userName));
+        },
+
+        toggleTypeFilter(type) {
+            this.filterType = this.filterType === type ? '' : type;
+            this.syncFiltersToURL();
+        },
+
+        toggleUserFilter(userName) {
+            const current = this.filterUser.trim().toLowerCase();
+            if (current === (userName || '').trim().toLowerCase()) {
+                this.filterUser = '';
+            } else {
+                this.filterUser = userName || '';
+            }
+            this.syncFiltersToURL();
+        },
+
+        toggleTicketExpand(key) {
+            this.expandedTickets[key] = !this.expandedTickets[key];
+        },
+
+        filterOnTicket(key) {
+            if (!key || key === '—') return;
+            if (this.filterType === 'jira' && this.filterRef.trim().toLowerCase() === key.toLowerCase()) {
+                this.filterRef = '';
+                this.filterType = '';
+            } else {
+                this.filterType = 'jira';
+                this.filterRef = key;
+            }
+            this.syncFiltersToURL();
+        },
+
+        openDetailForTicket(key) {
+            if (key && key !== '—') {
+                this.filterType = 'jira';
+                this.filterRef = key;
+                this.syncFiltersToURL();
+            }
+            this.showDetail = true;
+            this.$nextTick(() => {
+                const sec = document.getElementById('daily-detail-section');
+                if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        },
+
+        resetFilters() {
+            this.filterUser = '';
+            this.filterType = '';
+            this.filterRef = '';
+            this.filterComment = '';
+            this.syncFiltersToURL();
+        },
+
+        openJira(key) {
+            if (!this.jiraBaseURL || !key || key === '—') return;
+            const base = this.jiraBaseURL.replace(/\/+$/, '');
+            window.open(base + '/browse/' + encodeURIComponent(key), 'jira-ticket', 'width=1000,height=800,noopener,noreferrer');
+        },
+
+        roundNum(v, decimals) {
+            const factor = Math.pow(10, decimals);
+            return Math.round((Number(v) || 0) * factor) / factor;
+        },
+
+        formatDays(d) {
+            const unit = (typeof _t !== 'undefined' && _t['projects.report.unit_days']) || 'd';
+            return this.roundNum(d, 2) + ' ' + unit;
+        },
+
+        formatPct(p) {
+            return this.roundNum(p, 1) + '%';
+        },
+
+        typeLabel(type) {
+            if (typeof _t !== 'undefined') {
+                if (type === 'jira' && _t['projects.manual.type_jira']) return _t['projects.manual.type_jira'];
+                if (type === 'servicenow' && _t['projects.manual.type_servicenow']) return _t['projects.manual.type_servicenow'];
+                if (_t['projects.manual.type_other']) return _t['projects.manual.type_other'];
+            }
+            return type;
+        },
+
+        exportExcel() {
+            if (typeof XLSX === 'undefined') {
+                alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
+                return;
+            }
+            const t = (key, fallback) => (typeof _t !== 'undefined' && _t[key]) ? _t[key] : fallback;
+            const wb = XLSX.utils.book_new();
+            const sum = this.summary;
+
+            // Sheet 1: Summary (type breakdown + collaborator breakdown)
+            const sheetSummaryData = [
+                [t('projects.report.activity_type', 'Type'), t('projects.report.days_col', 'Days (MD)'), t('projects.report.share_col', 'Share') + ' (%)', t('projects.report.entries_count', 'Entries')],
+                [this.typeLabel('jira'), this.roundNum(sum.jira.days, 2), this.roundNum(sum.jira.pct, 1), sum.jira.entries],
+                [this.typeLabel('servicenow'), this.roundNum(sum.servicenow.days, 2), this.roundNum(sum.servicenow.pct, 1), sum.servicenow.entries],
+                [this.typeLabel('other'), this.roundNum(sum.other.days, 2), this.roundNum(sum.other.pct, 1), sum.other.entries],
+                [t('projects.report.total', 'Total'), this.roundNum(sum.totalDays, 2), sum.totalDays > 0 ? 100 : 0, sum.totalEntries],
+                [],
+                [t('projects.report.user', 'User'), this.typeLabel('jira'), this.typeLabel('servicenow'), this.typeLabel('other'), t('projects.report.total', 'Total'), t('projects.report.share_col', 'Share') + ' (%)']
+            ];
+            for (const c of this.collaborators) {
+                sheetSummaryData.push([
+                    c.userName,
+                    this.roundNum(c.jiraDays, 2),
+                    this.roundNum(c.snDays, 2),
+                    this.roundNum(c.otherDays, 2),
+                    this.roundNum(c.totalDays, 2),
+                    this.roundNum(c.pctOfTotal, 1)
+                ]);
+            }
+            const wsSummary = XLSX.utils.aoa_to_sheet(sheetSummaryData);
+            XLSX.utils.book_append_sheet(wb, wsSummary, t('projects.report.sheet_summary', 'Summary').slice(0, 31));
+
+            // Sheet 2: Jira Tickets
+            const sheetJiraData = [
+                [
+                    t('projects.report.jira_key', 'Ticket'),
+                    t('projects.report.jira_title', 'Title'),
+                    t('projects.report.contributors', 'Contributors'),
+                    '#',
+                    t('projects.report.days_col', 'Days (MD)'),
+                    t('projects.report.share_col', 'Share') + ' (%)',
+                    t('projects.report.share_jira_col', '% Jira')
+                ]
+            ];
+            for (const tk of this.jiraTickets) {
+                const contribList = tk.byUser.map((u) => `${u.userName} (${this.roundNum(u.days, 2)})`).join(', ');
+                sheetJiraData.push([
+                    tk.key,
+                    tk.title,
+                    contribList,
+                    tk.contributorsCount,
+                    this.roundNum(tk.days, 2),
+                    this.roundNum(tk.pctOfTotal, 1),
+                    this.roundNum(tk.pctOfJira, 1)
+                ]);
+            }
+            const wsJira = XLSX.utils.aoa_to_sheet(sheetJiraData);
+            XLSX.utils.book_append_sheet(wb, wsJira, t('projects.report.sheet_jira', 'Jira Tickets').slice(0, 31));
+
+            // Sheet 3: Daily Detail
+            const sheetDetailData = [
+                [
+                    t('projects.report.user', 'User'),
+                    t('projects.report.date', 'Date'),
+                    t('projects.report.activity_type', 'Type'),
+                    t('projects.report.activity_reference', 'Reference'),
+                    t('projects.manual.comments', 'Comments'),
+                    t('projects.report.activity_percentage', '% of day'),
+                    t('projects.report.days_col', 'Days (MD)')
+                ]
+            ];
+            for (const a of this.filteredActivities) {
+                let ref = '—';
+                if (a.activity_type === 'jira') {
+                    ref = a.jira_title ? `${a.jira_key || ''} - ${a.jira_title}` : (a.jira_key || '');
+                }
+                sheetDetailData.push([
+                    a.user_name || '',
+                    a.date || '',
+                    this.typeLabel(a.activity_type),
+                    ref,
+                    a.comment || '',
+                    this.roundNum(a.percentage, 1),
+                    this.roundNum((Number(a.percentage) || 0) / 100, 2)
+                ]);
+            }
+            const wsDetail = XLSX.utils.aoa_to_sheet(sheetDetailData);
+            XLSX.utils.book_append_sheet(wb, wsDetail, t('projects.report.sheet_detail', 'Detail').slice(0, 31));
+
+            const suffix = (this.filterDateFrom && this.filterDateTo) ? `_${this.filterDateFrom}_${this.filterDateTo}` : '';
+            XLSX.writeFile(wb, `team_activities_report${suffix}.xlsx`);
+        }
+    };
+}
+
+

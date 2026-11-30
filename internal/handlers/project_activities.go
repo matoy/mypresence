@@ -439,7 +439,7 @@ func (h *ProjectsHandler) ListJiraTicketsAPI(w http.ResponseWriter, r *http.Requ
 	jsonOK(w, map[string]interface{}{"tickets": tickets})
 }
 
-func (h *ProjectsHandler) activitiesForMembersMonth(members []models.TeamMember, year, month int) ([]models.ProjectActivity, error) {
+func (h *ProjectsHandler) activitiesForMembersRange(members []models.TeamMember, startDate, endDate string) ([]models.ProjectActivity, error) {
 	if len(members) == 0 {
 		return nil, nil
 	}
@@ -449,12 +449,16 @@ func (h *ProjectsHandler) activitiesForMembersMonth(members []models.TeamMember,
 		userIDs[i] = m.ID
 		nameByID[m.ID] = m.Name
 	}
-	activities, err := h.DB.GetActivitiesForUsersMonth(userIDs, year, month)
+	byUser, err := h.DB.GetActivitiesForUsersRange(userIDs, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
-	for i := range activities {
-		activities[i].UserName = nameByID[activities[i].UserID]
+	var activities []models.ProjectActivity
+	for _, list := range byUser {
+		for _, a := range list {
+			a.UserName = nameByID[a.UserID]
+			activities = append(activities, a)
+		}
 	}
 	sort.Slice(activities, func(i, j int) bool {
 		if activities[i].UserName != activities[j].UserName {
@@ -466,6 +470,22 @@ func (h *ProjectsHandler) activitiesForMembersMonth(members []models.TeamMember,
 		return activities[i].ID < activities[j].ID
 	})
 	return activities, nil
+}
+
+func (h *ProjectsHandler) activitiesForMembersMonth(members []models.TeamMember, year, month int) ([]models.ProjectActivity, error) {
+	startDate := fmt.Sprintf("%04d-%02d-01", year, month)
+	lastDay := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
+	return h.activitiesForMembersRange(members, startDate, lastDay.Format("2006-01-02"))
+}
+
+// teamActivitiesForRange loads and enriches all project activities for the
+// members of a team within [startDate, endDate], sorted by user name then date.
+func (h *ProjectsHandler) teamActivitiesForRange(teamID int64, startDate, endDate string) ([]models.ProjectActivity, error) {
+	members, err := h.DB.GetAllTeamMembers(teamID)
+	if err != nil {
+		return nil, err
+	}
+	return h.activitiesForMembersRange(members, startDate, endDate)
 }
 
 // teamActivitiesForMonth loads and enriches all project activities for the
@@ -536,9 +556,9 @@ func domainTeamsByID(groups []domainGroupView, domainID int64) []models.Team {
 	return nil
 }
 
-// domainActivitiesForMonth loads and merges the project activities of every
-// team in the given slice for a given month, sorted by user name then date.
-func (h *ProjectsHandler) domainActivitiesForMonth(teams []models.Team, year, month int) []models.ProjectActivity {
+// teamsActivitiesForRange loads and merges the project activities of every team
+// in the given slice within [startDate, endDate], sorted by user name then date.
+func (h *ProjectsHandler) teamsActivitiesForRange(teams []models.Team, startDate, endDate string) []models.ProjectActivity {
 	if len(teams) == 0 {
 		return nil
 	}
@@ -550,25 +570,53 @@ func (h *ProjectsHandler) domainActivitiesForMonth(teams []models.Team, year, mo
 	if err != nil {
 		return nil
 	}
-	all, err := h.activitiesForMembersMonth(members, year, month)
+	all, err := h.activitiesForMembersRange(members, startDate, endDate)
 	if err != nil {
 		return nil
 	}
 	return all
 }
 
+// domainActivitiesForMonth loads and merges the project activities of every
+// team in the given slice for a given month, sorted by user name then date.
+func (h *ProjectsHandler) domainActivitiesForMonth(teams []models.Team, year, month int) []models.ProjectActivity {
+	startDate := fmt.Sprintf("%04d-%02d-01", year, month)
+	lastDay := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
+	return h.teamsActivitiesForRange(teams, startDate, lastDay.Format("2006-01-02"))
+}
+
 // activitiesReportParams bundles the resolved query parameters and access
 // scope for the team-activities report view.
 type activitiesReportParams struct {
-	Teams        []models.Team
-	TeamID       int64
-	DomainID     int64
-	DomainGroups []domainGroupView
-	Year, Month  int
+	Teams              []models.Team
+	TeamID             int64
+	DomainID           int64
+	AllTeamsMode       bool
+	IsRestrictedLeader bool
+	DomainGroups       []domainGroupView
+	ExtraLedTeams      []models.Team
+	Year, Month        int
+	StartDate, EndDate string
+	IsRange            bool
+	PeriodStartDay     int
+	PeriodStartMonth   int
+	PeriodStartYear    int
+	PeriodEndDay       int
+	PeriodEndMonth     int
+	PeriodEndYear      int
+	PrevDateFrom       string
+	PrevDateTo         string
+	NextDateFrom       string
+	NextDateTo         string
+	PrevYear           int
+	PrevMonth          int
+	NextYear           int
+	NextMonth          int
 }
 
-// resolveActivitiesReportParams parses year/month/team/domain query params for
-// the team-activities report view, restricting access to what the user can see.
+// resolveActivitiesReportParams parses year/month/date_from/date_to/team/domain
+// query params for the team-activities report view, restricting access to what
+// the user can see.
 func (h *ProjectsHandler) resolveActivitiesReportParams(r *http.Request, currentUser *models.User) activitiesReportParams {
 	now := time.Now()
 	query := r.URL.Query()
@@ -587,6 +635,23 @@ func (h *ProjectsHandler) resolveActivitiesReportParams(r *http.Request, current
 	for _, dm := range myDomains {
 		domainGroups = append(domainGroups, domainGroupView{Domain: dm, Teams: teamsByDomain[dm.ID]})
 	}
+
+	var extraLedTeams []models.Team
+	if len(myDomains) > 0 && len(teams) > 0 {
+		inDomain := make(map[int64]bool)
+		for _, ts := range teamsByDomain {
+			for _, t := range ts {
+				inDomain[t.ID] = true
+			}
+		}
+		for _, t := range teams {
+			if !inDomain[t.ID] {
+				extraLedTeams = append(extraLedTeams, t)
+			}
+		}
+	}
+
+	isRestrictedLeader := !currentUser.HasAnyRole(models.RoleProjectsManager, models.RoleProjectsViewer, models.RoleGlobal)
 
 	// projects_manager/projects_viewer users who don't manage a domain default
 	// to their own first manual team rather than an arbitrary one.
@@ -617,54 +682,99 @@ func (h *ProjectsHandler) resolveActivitiesReportParams(r *http.Request, current
 	if !validDomain {
 		domainID = 0
 	}
+	rawTeam := strings.TrimSpace(query.Get("team"))
 	// When neither team nor domain was explicitly requested, a domain
 	// manager defaults to the aggregated view of their first managed domain
 	// rather than an arbitrary team, which may show no data at all.
-	if domainID == 0 && query.Get("team") == "" && query.Get("domain") == "" && len(myDomains) > 0 {
+	if domainID == 0 && rawTeam == "" && query.Get("domain") == "" && len(myDomains) > 0 {
 		domainID = myDomains[0].ID
 	}
 
 	var teamID int64
+	var allTeamsMode bool
 	if domainID == 0 {
-		teamID, _ = strconv.ParseInt(query.Get("team"), 10, 64)
-		allowed := teamID == 0
-		for _, t := range teams {
-			if t.ID == teamID {
-				allowed = true
-				break
+		if (rawTeam == "all" || (rawTeam == "" && isRestrictedLeader && preferredTeamID == 0)) && len(teams) > 1 {
+			allTeamsMode = true
+		} else {
+			if rawTeam != "all" {
+				teamID, _ = strconv.ParseInt(rawTeam, 10, 64)
+			}
+			allowed := teamID == 0
+			for _, t := range teams {
+				if t.ID == teamID {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				teamID = 0
+			}
+			if teamID == 0 && preferredTeamID > 0 {
+				teamID = preferredTeamID
+			}
+			if teamID == 0 && len(teams) > 0 {
+				teamID = teams[0].ID
 			}
 		}
-		if !allowed {
-			teamID = 0
-		}
-		if teamID == 0 && preferredTeamID > 0 {
-			teamID = preferredTeamID
-		}
-		if teamID == 0 && len(teams) > 0 {
-			teamID = teams[0].ID
-		}
+	}
+
+	startDate, endDate, _, isRange := parseActivityDateRange(query.Get("date_from"), query.Get("date_to"))
+	var periodStartDay, periodStartMonth, periodStartYear int
+	var periodEndDay, periodEndMonth, periodEndYear int
+	var prevDateFrom, prevDateTo, nextDateFrom, nextDateTo string
+	if isRange {
+		startT, _ := time.Parse("2006-01-02", startDate)
+		endT, _ := time.Parse("2006-01-02", endDate)
+		periodStartDay, periodStartMonth, periodStartYear = startT.Day(), int(startT.Month()), startT.Year()
+		periodEndDay, periodEndMonth, periodEndYear = endT.Day(), int(endT.Month()), endT.Year()
+		year = periodStartYear
+		month = periodStartMonth
+		spanDays := int(endT.Sub(startT).Hours()/24) + 1
+		prevDateFrom = startT.AddDate(0, 0, -spanDays).Format("2006-01-02")
+		prevDateTo = endT.AddDate(0, 0, -spanDays).Format("2006-01-02")
+		nextDateFrom = startT.AddDate(0, 0, spanDays).Format("2006-01-02")
+		nextDateTo = endT.AddDate(0, 0, spanDays).Format("2006-01-02")
+	} else {
+		startDate = fmt.Sprintf("%04d-%02d-01", year, month)
+		lastDay := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
+		endDate = lastDay.Format("2006-01-02")
+		periodStartDay, periodStartMonth, periodStartYear = 1, month, year
+		periodEndDay, periodEndMonth, periodEndYear = lastDay.Day(), month, year
 	}
 
 	return activitiesReportParams{
 		Teams: teams, TeamID: teamID, DomainID: domainID,
-		DomainGroups: domainGroups, Year: year, Month: month,
+		AllTeamsMode: allTeamsMode, IsRestrictedLeader: isRestrictedLeader,
+		DomainGroups: domainGroups, ExtraLedTeams: extraLedTeams,
+		Year: year, Month: month, StartDate: startDate, EndDate: endDate, IsRange: isRange,
+		PeriodStartDay: periodStartDay, PeriodStartMonth: periodStartMonth, PeriodStartYear: periodStartYear,
+		PeriodEndDay: periodEndDay, PeriodEndMonth: periodEndMonth, PeriodEndYear: periodEndYear,
+		PrevDateFrom: prevDateFrom, PrevDateTo: prevDateTo, NextDateFrom: nextDateFrom, NextDateTo: nextDateTo,
+		PrevYear: prevYM(year, month), PrevMonth: prevMonth(month),
+		NextYear: nextYM(year, month), NextMonth: nextMonth(month),
 	}
+}
+
+func (h *ProjectsHandler) fetchActivitiesForReport(p activitiesReportParams) []models.ProjectActivity {
+	var activities []models.ProjectActivity
+	if p.DomainID > 0 {
+		activities = h.teamsActivitiesForRange(domainTeamsByID(p.DomainGroups, p.DomainID), p.StartDate, p.EndDate)
+	} else if p.AllTeamsMode {
+		activities = h.teamsActivitiesForRange(p.Teams, p.StartDate, p.EndDate)
+	} else if p.TeamID > 0 {
+		activities, _ = h.teamActivitiesForRange(p.TeamID, p.StartDate, p.EndDate)
+	}
+	if activities == nil {
+		activities = []models.ProjectActivity{}
+	}
+	return activities
 }
 
 // renderTeamActivitiesReportPage renders the team-activities view of the
 // projects report page (GET /admin/projects-report?view=activities).
 func (h *ProjectsHandler) renderTeamActivitiesReportPage(w http.ResponseWriter, r *http.Request, currentUser *models.User, showProjectsTab, showTasksTab bool) {
 	p := h.resolveActivitiesReportParams(r, currentUser)
-
-	var activities []models.ProjectActivity
-	if p.DomainID > 0 {
-		activities = h.domainActivitiesForMonth(domainTeamsByID(p.DomainGroups, p.DomainID), p.Year, p.Month)
-	} else if p.TeamID > 0 {
-		activities, _ = h.teamActivitiesForMonth(p.TeamID, p.Year, p.Month)
-	}
-	if activities == nil {
-		activities = []models.ProjectActivity{}
-	}
+	activities := h.fetchActivitiesForReport(p)
 
 	jiraBaseURL := ""
 	if h.Config != nil {
@@ -672,50 +782,61 @@ func (h *ProjectsHandler) renderTeamActivitiesReportPage(w http.ResponseWriter, 
 	}
 
 	h.Render(w, r, "admin_projects_report", map[string]interface{}{
-		"ViewMode":         "activities",
-		"ManualTeams":      p.Teams,
-		"SelectedTeamID":   p.TeamID,
-		"SelectedDomainID": p.DomainID,
-		"DomainGroups":     p.DomainGroups,
-		"IsDomainManager":  len(p.DomainGroups) > 0,
-		"Activities":       activities,
-		"ActivityYear":     p.Year,
-		"ActivityMonth":    p.Month,
-		"PrevYear":         prevYM(p.Year, p.Month),
-		"PrevMonth":        prevMonth(p.Month),
-		"NextYear":         nextYM(p.Year, p.Month),
-		"NextMonth":        nextMonth(p.Month),
-		"JiraBaseURL":      jiraBaseURL,
-		"ShowProjectsTab":  showProjectsTab,
-		"ShowTasksTab":     showTasksTab,
+		"ViewMode":           "activities",
+		"ManualTeams":        p.Teams,
+		"SelectedTeamID":     p.TeamID,
+		"SelectedDomainID":   p.DomainID,
+		"AllTeamsMode":       p.AllTeamsMode,
+		"IsRestrictedLeader": p.IsRestrictedLeader,
+		"DomainGroups":       p.DomainGroups,
+		"ExtraLedTeams":      p.ExtraLedTeams,
+		"IsDomainManager":    len(p.DomainGroups) > 0,
+		"Activities":         activities,
+		"ActivityYear":       p.Year,
+		"ActivityMonth":      p.Month,
+		"IsRange":            p.IsRange,
+		"FilterDateFrom":     p.StartDate,
+		"FilterDateTo":       p.EndDate,
+		"PeriodStartDay":     p.PeriodStartDay,
+		"PeriodStartMonth":   p.PeriodStartMonth,
+		"PeriodStartYear":    p.PeriodStartYear,
+		"PeriodEndDay":       p.PeriodEndDay,
+		"PeriodEndMonth":     p.PeriodEndMonth,
+		"PeriodEndYear":      p.PeriodEndYear,
+		"PrevDateFrom":       p.PrevDateFrom,
+		"PrevDateTo":         p.PrevDateTo,
+		"NextDateFrom":       p.NextDateFrom,
+		"NextDateTo":         p.NextDateTo,
+		"PrevYear":           p.PrevYear,
+		"PrevMonth":          p.PrevMonth,
+		"NextYear":           p.NextYear,
+		"NextMonth":          p.NextMonth,
+		"JiraBaseURL":        jiraBaseURL,
+		"ShowProjectsTab":    showProjectsTab,
+		"ShowTasksTab":       showTasksTab,
 	})
 	metrics.ProjectOpsTotal.WithLabelValues("team_activities_report", "success").Inc()
-	slog.Info("project.team_activities_report.view", "user", currentUser.Email, "team_id", p.TeamID, "domain_id", p.DomainID, "rows", len(activities))
+	slog.Info("project.team_activities_report.view", "user", currentUser.Email, "team_id", p.TeamID, "domain_id", p.DomainID, "all_teams", p.AllTeamsMode, "rows", len(activities))
 }
 
 // renderTeamActivitiesReportAPI returns the team-activities report payload as JSON
 // (GET /api/projects-report?view=activities).
 func (h *ProjectsHandler) renderTeamActivitiesReportAPI(w http.ResponseWriter, r *http.Request, currentUser *models.User) {
 	p := h.resolveActivitiesReportParams(r, currentUser)
-
-	var activities []models.ProjectActivity
-	if p.DomainID > 0 {
-		activities = h.domainActivitiesForMonth(domainTeamsByID(p.DomainGroups, p.DomainID), p.Year, p.Month)
-	} else if p.TeamID > 0 {
-		activities, _ = h.teamActivitiesForMonth(p.TeamID, p.Year, p.Month)
-	}
-	if activities == nil {
-		activities = []models.ProjectActivity{}
-	}
+	activities := h.fetchActivitiesForReport(p)
 
 	jsonOK(w, map[string]interface{}{
 		"teams":           p.Teams,
 		"selected_team":   p.TeamID,
 		"selected_domain": p.DomainID,
+		"all_teams":       p.AllTeamsMode,
 		"activities":      activities,
 		"year":            p.Year,
 		"month":           p.Month,
+		"start_date":      p.StartDate,
+		"end_date":        p.EndDate,
+		"is_range":        p.IsRange,
 	})
 	metrics.ProjectOpsTotal.WithLabelValues("team_activities_report", "success").Inc()
-	slog.Info("project.team_activities_report.api", "user", currentUser.Email, "team_id", p.TeamID, "domain_id", p.DomainID, "rows", len(activities))
+	slog.Info("project.team_activities_report.api", "user", currentUser.Email, "team_id", p.TeamID, "domain_id", p.DomainID, "all_teams", p.AllTeamsMode, "rows", len(activities))
 }

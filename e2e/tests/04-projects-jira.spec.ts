@@ -75,6 +75,32 @@ test.describe('04 - Manual Teams Mode, Jira Ticket Selection & Reports', () => {
     await page.goto('/admin/projects-report?year=2026&month=12');
     await expect(page.locator('h1')).toBeVisible();
 
+    // Verify synthetic activities report view, Jira drill-down, collapsed detail & URL filter persistence
+    await page.goto(`/admin/projects-report?view=activities&team=${team.id}&year=2026&month=12`);
+    await expect(page.locator('#activities-kpi-cards')).toBeVisible();
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await expect(page.locator('#collaborators-summary')).toContainText('Alice');
+
+    // Daily detail table is collapsed by default
+    await expect(page.locator('#team-activities-table')).toBeHidden();
+
+    // Clicking PRJ-101 row opens its drill-down showing contributor & date
+    const ticketRow = page.locator('#jira-tickets-summary tr', { hasText: 'PRJ-101' }).first();
+    await ticketRow.click();
+    await expect(page.locator('#jira-tickets-summary')).toContainText('2026-12-01');
+
+    // Expanding daily detail reveals #team-activities-table with PRJ-101
+    await page.locator('#daily-detail-section > button').click();
+    await expect(page.locator('#team-activities-table')).toBeVisible();
+    await expect(page.locator('#team-activities-table')).toContainText('PRJ-101');
+
+    // URL filter persistence across reload
+    await page.locator('#filter-reference').fill('PRJ-101');
+    await expect(page).toHaveURL(/ref=PRJ-101/);
+    await page.reload();
+    await expect(page.locator('#filter-reference')).toHaveValue('PRJ-101');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+
     await page.goto(`/admin/teams/${team.id}/logs`);
     await expect(page.locator('h1')).toBeVisible();
 
