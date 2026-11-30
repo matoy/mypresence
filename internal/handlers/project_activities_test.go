@@ -752,9 +752,15 @@ func TestProjectsReport_ActivitiesView_DateRangeAndMultiTeam(t *testing.T) {
 	d.AddTeamMember(tid3, u3)                    //nolint:errcheck
 	d.SetTeamLeaders(tid1, []int64{leaderID})    //nolint:errcheck
 	d.SetTeamLeaders(tid2, []int64{leaderID})    //nolint:errcheck
-	d.CreateProjectActivity(u1, "2026-04-28", models.ActivityTypeJira, "ALP-1", "April Ticket", "work", 100)
-	d.CreateProjectActivity(u2, "2026-05-05", models.ActivityTypeServiceNow, "", "", "INC-10", 50)
-	d.CreateProjectActivity(u3, "2026-05-05", models.ActivityTypeOther, "", "", "should not leak", 100)
+	if _, err := d.CreateProjectActivity(u1, "2026-04-28", models.ActivityTypeJira, "ALP-1", "April Ticket", "work", 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.CreateProjectActivity(u2, "2026-05-05", models.ActivityTypeServiceNow, "", "", "INC-10", 50); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.CreateProjectActivity(u3, "2026-05-05", models.ActivityTypeOther, "", "", "should not leak", 100); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. Default multi-team leader request with cross-month date_from/date_to -> AllTeamsMode=true
 	req := httptest.NewRequest(http.MethodGet, "/admin/projects-report?view=activities&date_from=2026-04-15&date_to=2026-05-15", nil)

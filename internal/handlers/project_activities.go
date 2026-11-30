@@ -577,14 +577,6 @@ func (h *ProjectsHandler) teamsActivitiesForRange(teams []models.Team, startDate
 	return all
 }
 
-// domainActivitiesForMonth loads and merges the project activities of every
-// team in the given slice for a given month, sorted by user name then date.
-func (h *ProjectsHandler) domainActivitiesForMonth(teams []models.Team, year, month int) []models.ProjectActivity {
-	startDate := fmt.Sprintf("%04d-%02d-01", year, month)
-	lastDay := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
-	return h.teamsActivitiesForRange(teams, startDate, lastDay.Format("2006-01-02"))
-}
-
 // activitiesReportParams bundles the resolved query parameters and access
 // scope for the team-activities report view.
 type activitiesReportParams struct {

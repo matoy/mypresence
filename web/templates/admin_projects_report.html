@@ -6,27 +6,24 @@
     <div class="flex items-center justify-between mb-6">
         <h1 class="text-2xl font-bold text-gray-900 inline-flex items-center gap-2">
             <svg class="h-6 w-6 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19h16M6 15l4-4 3 3 5-6" />
-                <circle cx="6" cy="15" r="1" fill="currentColor" />
-                <circle cx="10" cy="11" r="1" fill="currentColor" />
-                <circle cx="13" cy="14" r="1" fill="currentColor" />
-                <circle cx="18" cy="8" r="1" fill="currentColor" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19h16M6 15l4-4 3 3 5-6"/>
+                <circle cx="6" cy="15" r="1" fill="currentColor"/>
+                <circle cx="10" cy="11" r="1" fill="currentColor"/>
+                <circle cx="13" cy="14" r="1" fill="currentColor"/>
+                <circle cx="18" cy="8" r="1" fill="currentColor"/>
             </svg>
-            {{if eq .ViewMode "activities"}}{{index $.T "projects.report.title_activities"}}{{else}}{{index $.T
-            "projects.report.title"}}{{end}}
+            {{if eq .ViewMode "activities"}}{{index $.T "projects.report.title_activities"}}{{else}}{{index $.T "projects.report.title"}}{{end}}
         </h1>
         <div class="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
             {{if .ShowProjectsTab}}
             <a href="/admin/projects-report"
-                class="text-xs px-3 py-1.5 rounded-md font-medium transition {{if ne .ViewMode " activities"}}bg-white
-                shadow-sm text-gray-800{{else}}text-gray-500 hover:text-gray-700{{end}}">
+               class="text-xs px-3 py-1.5 rounded-md font-medium transition {{if ne .ViewMode "activities"}}bg-white shadow-sm text-gray-800{{else}}text-gray-500 hover:text-gray-700{{end}}">
                 {{index $.T "projects.report.tab_summary"}}
             </a>
             {{end}}
             {{if .ShowTasksTab}}
             <a href="/admin/projects-report?view=activities"
-                class="text-xs px-3 py-1.5 rounded-md font-medium transition {{if eq .ViewMode " activities"}}bg-white
-                shadow-sm text-gray-800{{else}}text-gray-500 hover:text-gray-700{{end}}">
+               class="text-xs px-3 py-1.5 rounded-md font-medium transition {{if eq .ViewMode "activities"}}bg-white shadow-sm text-gray-800{{else}}text-gray-500 hover:text-gray-700{{end}}">
                 {{index $.T "projects.report.tab_activities"}}
             </a>
             {{end}}
@@ -35,195 +32,144 @@
 
     {{if eq .ViewMode "activities"}}
     <!-- Team activities view -->
-    <form method="GET" action="/admin/projects-report"
-        class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-        <input type="hidden" name="view" value="activities">
-        <input type="hidden" name="year" value="{{.ActivityYear}}">
-        <input type="hidden" name="month" value="{{.ActivityMonth}}">
-        <div class="flex flex-wrap gap-3 items-end">
-            {{if .IsDomainManager}}
-            <div class="flex-1 min-w-[200px]">
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "teams.title"}}</label>
-                <select
-                    onchange="const [kind, id] = this.value.split(':'); window.location.href='/admin/projects-report?view=activities&year={{.ActivityYear}}&month={{.ActivityMonth}}&'+kind+'='+id"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                    {{range .DomainGroups}}
-                    <option value="domain:{{.Domain.ID}}" {{if eq .Domain.ID $.Data.SelectedDomainID}}selected{{end}}>🌐
-                        {{.Domain.Name}}</option>
-                    {{range .Teams}}
-                    <option value="team:{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not
-                        $.Data.SelectedDomainID)}}selected{{end}}>&nbsp;&nbsp;&nbsp;&nbsp;{{.Name}}</option>
-                    <script id="activities-report-data"
-                        type="application/json">{"activities":{{json .Activities}},"jiraBaseURL":{{json .JiraBaseURL}},"filterDateFrom":{{json .FilterDateFrom}},"filterDateTo":{{json .FilterDateTo}},"isRange":{{.IsRange}},"year":{{.ActivityYear}},"month":{{.ActivityMonth}},"selectedDomainID":{{.SelectedDomainID}},"selectedTeamID":{{.SelectedTeamID}},"allTeamsMode":{{.AllTeamsMode}}}</script>
+    <script id="activities-report-data" type="application/json">{"activities":{{json .Activities}},"jiraBaseURL":{{json .JiraBaseURL}},"filterDateFrom":{{json .FilterDateFrom}},"filterDateTo":{{json .FilterDateTo}},"isRange":{{.IsRange}},"year":{{.ActivityYear}},"month":{{.ActivityMonth}},"selectedDomainID":{{.SelectedDomainID}},"selectedTeamID":{{.SelectedTeamID}},"allTeamsMode":{{.AllTeamsMode}}}</script>
 
-                    <div x-data="activitiesReportApp()" id="activities-report-root">
-                        <!-- Scope, period, date range & Excel export toolbar -->
-                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-                            <div class="flex flex-wrap gap-3 items-center justify-between">
-                                <div class="flex flex-wrap gap-3 items-center">
-                                    {{if .IsDomainManager}}
-                                    <div class="min-w-[200px]">
-                                        <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                            "teams.title"}}</label>
-                                        <select
-                                            @change="const [kind, id] = $event.target.value.split(':'); changeScope(kind, id)"
-                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-primary/50">
-                                            {{range .DomainGroups}}
-                                            <option value="domain:{{.Domain.ID}}" {{if eq .Domain.ID
-                                                $.Data.SelectedDomainID}}selected{{end}}>🌐 {{.Domain.Name}}</option>
-                                            {{range .Teams}}
-                                            <option value="team:{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not
-                                                $.Data.SelectedDomainID)}}selected{{end}}>
-                                                &nbsp;&nbsp;&nbsp;&nbsp;{{.Name}}</option>
-                                            {{end}}
-                                            {{end}}
-                                            {{if .ExtraLedTeams}}
-                                            {{range .ExtraLedTeams}}
-                                            <option value="team:{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not
-                                                $.Data.SelectedDomainID)}}selected{{end}}>👥 {{.Name}}</option>
-                                            {{end}}
-                                            {{end}}
-                                        </select>
-                                    </div>
-                                    {{else if .ManualTeams}}
-                                    <div class="min-w-[200px]">
-                                        <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                            "teams.title"}}</label>
-                                        <select @change="changeScope('team', $event.target.value)"
-                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-primary/50">
-                                            {{if gt (len .ManualTeams) 1}}
-                                            <option value="all" {{if .AllTeamsMode}}selected{{end}}>🌐 {{if
-                                                .IsRestrictedLeader}}{{index $.T
-                                                "activity.all_my_teams"}}{{else}}{{index $.T
-                                                "activity.all_teams"}}{{end}}</option>
-                                            {{end}}
-                                            {{range .ManualTeams}}
-                                            <option value="{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not
-                                                $.Data.AllTeamsMode)}}selected{{end}}>{{.Name}}</option>
-                                            {{end}}
-                                        </select>
-                                    </div>
-                                    {{end}}
-                                    {{end}}
-                </select>
+    <div x-data="activitiesReportApp()" id="activities-report-root">
+        <!-- Scope, period, date range & Excel export toolbar -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+            <div class="flex flex-wrap gap-3 items-center justify-between">
+                <div class="flex flex-wrap gap-3 items-center">
+                    {{if .IsDomainManager}}
+                    <div class="min-w-[200px]">
+                        <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "teams.title"}}</label>
+                        <select @change="const [kind, id] = $event.target.value.split(':'); changeScope(kind, id)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-primary/50">
+                            {{range .DomainGroups}}
+                            <option value="domain:{{.Domain.ID}}" {{if eq .Domain.ID $.Data.SelectedDomainID}}selected{{end}}>🌐 {{.Domain.Name}}</option>
+                            {{range .Teams}}
+                            <option value="team:{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not $.Data.SelectedDomainID)}}selected{{end}}>&nbsp;&nbsp;&nbsp;&nbsp;{{.Name}}</option>
+                            {{end}}
+                            {{end}}
+                            {{if .ExtraLedTeams}}
+                            {{range .ExtraLedTeams}}
+                            <option value="team:{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not $.Data.SelectedDomainID)}}selected{{end}}>👥 {{.Name}}</option>
+                            {{end}}
+                            {{end}}
+                        </select>
+                    </div>
+                    {{else if .ManualTeams}}
+                    <div class="min-w-[200px]">
+                        <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "teams.title"}}</label>
+                        <select @change="changeScope('team', $event.target.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-primary/50">
+                            {{if gt (len .ManualTeams) 1}}
+                            <option value="all" {{if .AllTeamsMode}}selected{{end}}>🌐 {{if .IsRestrictedLeader}}{{index $.T "activity.all_my_teams"}}{{else}}{{index $.T "activity.all_teams"}}{{end}}</option>
+                            {{end}}
+                            {{range .ManualTeams}}
+                            <option value="{{.ID}}" {{if and (eq .ID $.Data.SelectedTeamID) (not $.Data.AllTeamsMode)}}selected{{end}}>{{.Name}}</option>
+                            {{end}}
+                        </select>
+                    </div>
+                    {{end}}
 
-                <!-- Period navigation -->
-                <div class="flex items-center gap-2 pt-4 sm:pt-5">
-                    {{if .IsRange}}
-                    <button type="button"
-                        @click="navigatePeriod({ dateFrom: '{{.PrevDateFrom}}', dateTo: '{{.PrevDateTo}}' })"
-                        class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition"
-                        title="Previous period">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </button>
-                    <span class="font-semibold text-gray-800 min-w-[180px] text-center text-sm">
-                        {{if and (eq .PeriodStartYear .PeriodEndYear) (eq .PeriodStartMonth .PeriodEndMonth) (eq
-                        .PeriodStartDay .PeriodEndDay)}}
-                        {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}}
-                        {{else if and (eq .PeriodStartYear .PeriodEndYear) (eq .PeriodStartMonth .PeriodEndMonth)}}
-                        {{.PeriodStartDay}} &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d"
-                        .PeriodStartMonth)}} {{.PeriodStartYear}}
-                        {{else if eq .PeriodStartYear .PeriodEndYear}}
-                        {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} &ndash;
-                        {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodEndMonth)}} {{.PeriodStartYear}}
+                    <!-- Period navigation -->
+                    <div class="flex items-center gap-2 pt-4 sm:pt-5">
+                        {{if .IsRange}}
+                        <button type="button" @click="navigatePeriod({ dateFrom: '{{.PrevDateFrom}}', dateTo: '{{.PrevDateTo}}' })"
+                                class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition"
+                                title="Previous period">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                            </svg>
+                        </button>
+                        <span class="font-semibold text-gray-800 min-w-[180px] text-center text-sm">
+                            {{if and (eq .PeriodStartYear .PeriodEndYear) (eq .PeriodStartMonth .PeriodEndMonth) (eq .PeriodStartDay .PeriodEndDay)}}
+                                {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}}
+                            {{else if and (eq .PeriodStartYear .PeriodEndYear) (eq .PeriodStartMonth .PeriodEndMonth)}}
+                                {{.PeriodStartDay}} &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}}
+                            {{else if eq .PeriodStartYear .PeriodEndYear}}
+                                {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodEndMonth)}} {{.PeriodStartYear}}
+                            {{else}}
+                                {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}} &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodEndMonth)}} {{.PeriodEndYear}}
+                            {{end}}
+                        </span>
+                        <button type="button" @click="navigatePeriod({ dateFrom: '{{.NextDateFrom}}', dateTo: '{{.NextDateTo}}' })"
+                                class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition"
+                                title="Next period">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                            </svg>
+                        </button>
                         {{else}}
-                        {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}}
-                        &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodEndMonth)}}
-                        {{.PeriodEndYear}}
+                        <button type="button" @click="navigatePeriod({ year: {{.PrevYear}}, month: {{.PrevMonth}} })"
+                                class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                            </svg>
+                        </button>
+                        <span class="font-semibold text-gray-800 min-w-[140px] text-center">
+                            {{index $.T (printf "cal.month.%d" .ActivityMonth)}} {{.ActivityYear}}
+                        </span>
+                        <button type="button" @click="navigatePeriod({ year: {{.NextYear}}, month: {{.NextMonth}} })"
+                                class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                            </svg>
+                        </button>
                         {{end}}
-                    </span>
-                    <button type="button"
-                        @click="navigatePeriod({ dateFrom: '{{.NextDateFrom}}', dateTo: '{{.NextDateTo}}' })"
-                        class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition"
-                        title="Next period">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                        </svg>
-                    </button>
-                    {{else}}
-                    <button type="button" @click="navigatePeriod({ year: {{.PrevYear}}, month: {{.PrevMonth}} })"
-                        class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </button>
-                    <span class="font-semibold text-gray-800 min-w-[140px] text-center">
-                        {{index $.T (printf "cal.month.%d" .ActivityMonth)}} {{.ActivityYear}}
-                    </span>
-                    <button type="button" @click="navigatePeriod({ year: {{.NextYear}}, month: {{.NextMonth}} })"
-                        class="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                        </svg>
-                    </button>
-                    {{end}}
+                    </div>
+
+                    <!-- Date range selector -->
+                    <div class="flex flex-wrap items-center gap-2 pt-4 sm:pt-5 sm:pl-3 sm:border-l border-gray-200">
+                        <div class="flex items-center gap-1.5">
+                            <label for="activities-date-from" class="text-xs font-medium text-gray-500">{{index $.T "activity.date_from"}}</label>
+                            <input type="date" id="activities-date-from" x-model="dateFrom"
+                                   @keydown.enter.prevent="applyDateRange()"
+                                   class="px-2 py-1.5 border border-gray-300 rounded-lg bg-white text-xs text-gray-700 focus:ring-1 focus:ring-primary focus:border-primary">
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <label for="activities-date-to" class="text-xs font-medium text-gray-500">{{index $.T "activity.date_to"}}</label>
+                            <input type="date" id="activities-date-to" x-model="dateTo"
+                                   @keydown.enter.prevent="applyDateRange()"
+                                   class="px-2 py-1.5 border border-gray-300 rounded-lg bg-white text-xs text-gray-700 focus:ring-1 focus:ring-primary focus:border-primary">
+                        </div>
+                        <button type="button" @click="applyDateRange()"
+                                class="px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-medium hover:bg-primary/90 transition shadow-sm">
+                            {{index $.T "activity.apply"}}
+                        </button>
+                        {{if .IsRange}}
+                        <button type="button" @click="resetDateRange()"
+                                class="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700 underline transition">
+                            {{index $.T "activity.reset"}}
+                        </button>
+                        {{end}}
+                    </div>
                 </div>
 
-                <!-- Date range selector -->
-                <div class="flex flex-wrap items-center gap-2 pt-4 sm:pt-5 sm:pl-3 sm:border-l border-gray-200">
-                    <div class="flex items-center gap-1.5">
-                        <label for="activities-date-from" class="text-xs font-medium text-gray-500">{{index $.T
-                            "activity.date_from"}}</label>
-                        <input type="date" id="activities-date-from" x-model="dateFrom"
-                            @keydown.enter.prevent="applyDateRange()"
-                            class="px-2 py-1.5 border border-gray-300 rounded-lg bg-white text-xs text-gray-700 focus:ring-1 focus:ring-primary focus:border-primary">
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <label for="activities-date-to" class="text-xs font-medium text-gray-500">{{index $.T
-                            "activity.date_to"}}</label>
-                        <input type="date" id="activities-date-to" x-model="dateTo"
-                            @keydown.enter.prevent="applyDateRange()"
-                            class="px-2 py-1.5 border border-gray-300 rounded-lg bg-white text-xs text-gray-700 focus:ring-1 focus:ring-primary focus:border-primary">
-                    </div>
-                    <button type="button" @click="applyDateRange()"
-                        class="px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-medium hover:bg-primary/90 transition shadow-sm">
-                        {{index $.T "activity.apply"}}
+                <div class="pt-2 sm:pt-5">
+                    <button type="button" @click="exportExcel()"
+                            :disabled="filteredActivities.length === 0"
+                            :class="filteredActivities.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50 hover:border-gray-300'"
+                            class="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 shadow-sm transition">
+                        {{index $.T "admin.export"}}
                     </button>
-                    {{if .IsRange}}
-                    <button type="button" @click="resetDateRange()"
-                        class="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700 underline transition">
-                        {{index $.T "activity.reset"}}
-                    </button>
-                    {{end}}
                 </div>
             </div>
-
-            <div class="pt-2 sm:pt-5">
-                <button type="button" @click="exportExcel()" :disabled="filteredActivities.length === 0"
-                    :class="filteredActivities.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50 hover:border-gray-300'"
-                    class="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 shadow-sm transition">
-                    {{index $.T "admin.export"}}
-                </button>
-            </div>
-        </div>
-        {{else if .ManualTeams}}
-        <div class="flex-1 min-w-[200px]">
-            <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "teams.title"}}</label>
-            <select name="team" onchange="this.form.requestSubmit()"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                {{range .ManualTeams}}
-                <option value="{{.ID}}" {{if eq .ID $.Data.SelectedTeamID}}selected{{end}}>{{.Name}}</option>
-                {{end}}
-            </select>
         </div>
 
         <!-- Local dynamic filters (persisted in URL) -->
         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
             <div class="flex flex-wrap gap-3 items-end">
                 <div class="flex-1 min-w-[160px]">
-                    <label for="filter-user" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                        "projects.report.user"}}</label>
+                    <label for="filter-user" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.user"}}</label>
                     <input type="text" id="filter-user" x-model="filterUser" @input="syncFiltersToURL()"
-                        placeholder="{{index $.T " projects.report.filter_user"}}"
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                           placeholder="{{index $.T "projects.report.filter_user"}}"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
                 </div>
                 <div class="flex-1 min-w-[140px]">
-                    <label for="filter-type" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                        "projects.report.activity_type"}}</label>
+                    <label for="filter-type" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.activity_type"}}</label>
                     <select id="filter-type" x-model="filterType" @change="syncFiltersToURL()"
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
                         <option value="">{{index $.T "projects.report.all"}}</option>
                         <option value="jira">{{index $.T "projects.manual.type_jira"}}</option>
                         <option value="servicenow">{{index $.T "projects.manual.type_servicenow"}}</option>
@@ -231,884 +177,594 @@
                     </select>
                 </div>
                 <div class="flex-1 min-w-[160px]">
-                    <label for="filter-reference" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                        "projects.report.activity_reference"}}</label>
+                    <label for="filter-reference" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.activity_reference"}}</label>
                     <input type="text" id="filter-reference" x-model="filterRef" @input="syncFiltersToURL()"
-                        placeholder="{{index $.T " projects.report.filter_reference"}}"
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                           placeholder="{{index $.T "projects.report.filter_reference"}}"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
                 </div>
                 <div class="flex-1 min-w-[160px]">
-                    <label for="filter-comment" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                        "projects.manual.comments"}}</label>
+                    <label for="filter-comment" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.manual.comments"}}</label>
                     <input type="text" id="filter-comment" x-model="filterComment" @input="syncFiltersToURL()"
-                        placeholder="{{index $.T " projects.report.filter_comment"}}"
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                           placeholder="{{index $.T "projects.report.filter_comment"}}"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
                 </div>
                 <div x-show="hasActiveFilters" x-cloak>
                     <button type="button" @click="resetFilters()"
-                        class="px-3 py-2 text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition">
+                            class="px-3 py-2 text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition">
                         {{index $.T "projects.report.reset_filters"}}
                     </button>
                 </div>
             </div>
-            {{end}}
-            <div class="flex items-center gap-2">
-                <a href="/admin/projects-report?view=activities&{{if .SelectedDomainID}}domain={{.SelectedDomainID}}{{else}}team={{.SelectedTeamID}}{{end}}&year={{.PrevYear}}&month={{.PrevMonth}}"
-                    class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                    </svg>
-                </a>
-                <span class="font-semibold text-gray-800 min-w-[140px] text-center">
-                    {{index $.T (printf "cal.month.%d" .ActivityMonth)}} {{.ActivityYear}}
-                </span>
-                <a href="/admin/projects-report?view=activities&{{if .SelectedDomainID}}domain={{.SelectedDomainID}}{{else}}team={{.SelectedTeamID}}{{end}}&year={{.NextYear}}&month={{.NextMonth}}"
-                    class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                    </svg>
-                </a>
+        </div>
+
+        {{if not .ManualTeams}}
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
+            {{index $.T "projects.report.no_manual_teams"}}
+        </div>
+        {{else if not .Activities}}
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
+            {{index $.T "projects.report.no_data"}}
+        </div>
+        {{else}}
+        <!-- Empty state when client filters match zero rows -->
+        <div x-show="filteredActivities.length === 0" x-cloak
+             class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-500 space-y-3">
+            <p>{{index $.T "projects.report.no_filtered_data"}}</p>
+            <button type="button" @click="resetFilters()"
+                    class="px-3 py-1.5 text-xs font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                {{index $.T "projects.report.reset_filters"}}
+            </button>
+        </div>
+
+        <!-- Synthetic Dashboard -->
+        <div x-show="filteredActivities.length > 0" class="space-y-6">
+            <!-- Block 1: KPI Cards + Stacked Breakdown Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="activities-kpi-cards">
+                <!-- Total Card -->
+                <button type="button" @click="if (filterType) toggleTypeFilter(filterType)"
+                        class="text-left bg-white rounded-xl shadow-sm border border-gray-100 p-4 hover:bg-gray-50 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{index $.T "projects.report.total"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium"
+                              x-text="summary.totalEntries + ' {{index $.T "projects.report.entries_count"}}'"></span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.totalDays)"></div>
+                    <div class="text-xs text-gray-500 mt-1"
+                         x-text="summary.activeCollaborators + ' {{index $.T "projects.report.collaborators_count"}}'"></div>
+                </button>
+
+                <!-- Jira Card -->
+                <button type="button" @click="toggleTypeFilter('jira')"
+                        :title="'{{index $.T "projects.report.click_to_filter"}}'"
+                        :class="filterType === 'jira' ? 'ring-2 ring-blue-500 border-indigo-300 bg-blue-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
+                        class="text-left rounded-xl shadow-sm border p-4 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-blue-700">{{index $.T "projects.manual.type_jira"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold"
+                              x-text="formatPct(summary.jira.pct)"></span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.jira.days)"></div>
+                    <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
+                        <span x-text="summary.jiraTicketCount + ' {{index $.T "projects.report.tickets_count"}}'"></span>
+                        <span x-show="filterType === 'jira'" class="text-blue-700 font-semibold">{{index $.T "projects.report.active_filter"}}</span>
+                    </div>
+                </button>
+
+                <!-- ServiceNow & Run Card -->
+                <button type="button" @click="toggleTypeFilter('servicenow')"
+                        :title="'{{index $.T "projects.report.click_to_filter"}}'"
+                        :class="filterType === 'servicenow' ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
+                        class="text-left rounded-xl shadow-sm border p-4 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-amber-700">{{index $.T "projects.manual.type_servicenow"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold"
+                              x-text="formatPct(summary.servicenow.pct)"></span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.servicenow.days)"></div>
+                    <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
+                        <span x-text="summary.servicenow.entries + ' {{index $.T "projects.report.entries_count"}}'"></span>
+                        <span x-show="filterType === 'servicenow'" class="text-amber-700 font-semibold">{{index $.T "projects.report.active_filter"}}</span>
+                    </div>
+                </button>
+
+                <!-- Others Card -->
+                <button type="button" @click="toggleTypeFilter('other')"
+                        :title="'{{index $.T "projects.report.click_to_filter"}}'"
+                        :class="filterType === 'other' ? 'ring-2 ring-purple-500 border-indigo-300 bg-purple-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
+                        class="text-left rounded-xl shadow-sm border p-4 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-purple-700">{{index $.T "projects.manual.type_other"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold"
+                              x-text="formatPct(summary.other.pct)"></span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.other.days)"></div>
+                    <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
+                        <span x-text="summary.other.entries + ' {{index $.T "projects.report.entries_count"}}'"></span>
+                        <span x-show="filterType === 'other'" class="text-purple-700 font-semibold">{{index $.T "projects.report.active_filter"}}</span>
+                    </div>
+                </button>
             </div>
+
+            <!-- Stacked Breakdown Bar -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-sm font-semibold text-gray-800">{{index $.T "projects.report.breakdown_title"}}</h2>
+                    <span class="text-xs text-gray-500" x-text="formatDays(summary.totalDays)"></span>
+                </div>
+                <div class="w-full h-4 bg-gray-100 rounded-full overflow-hidden flex">
+                    <div x-show="summary.jira.pct > 0"
+                         @click="toggleTypeFilter('jira')"
+                         :style="'width:' + summary.jira.pct + '%'"
+                         :title="typeLabel('jira') + ': ' + formatDays(summary.jira.days) + ' (' + formatPct(summary.jira.pct) + ')'"
+                         class="bg-blue-500 hover:bg-blue-600 cursor-pointer transition-all"></div>
+                    <div x-show="summary.servicenow.pct > 0"
+                         @click="toggleTypeFilter('servicenow')"
+                         :style="'width:' + summary.servicenow.pct + '%'"
+                         :title="typeLabel('servicenow') + ': ' + formatDays(summary.servicenow.days) + ' (' + formatPct(summary.servicenow.pct) + ')'"
+                         class="bg-amber-500 hover:bg-amber-600 cursor-pointer transition-all"></div>
+                    <div x-show="summary.other.pct > 0"
+                         @click="toggleTypeFilter('other')"
+                         :style="'width:' + summary.other.pct + '%'"
+                         :title="typeLabel('other') + ': ' + formatDays(summary.other.days) + ' (' + formatPct(summary.other.pct) + ')'"
+                         class="bg-purple-500 hover:bg-purple-600 cursor-pointer transition-all"></div>
+                </div>
+                <div class="flex flex-wrap gap-4 mt-2.5 text-xs text-gray-600">
+                    <button type="button" @click="toggleTypeFilter('jira')" class="inline-flex items-center gap-1.5 hover:underline">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
+                        <span>{{index $.T "projects.manual.type_jira"}} : <strong x-text="formatDays(summary.jira.days)"></strong> (<span x-text="formatPct(summary.jira.pct)"></span>)</span>
+                    </button>
+                    <button type="button" @click="toggleTypeFilter('servicenow')" class="inline-flex items-center gap-1.5 hover:underline">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                        <span>{{index $.T "projects.manual.type_servicenow"}} : <strong x-text="formatDays(summary.servicenow.days)"></strong> (<span x-text="formatPct(summary.servicenow.pct)"></span>)</span>
+                    </button>
+                    <button type="button" @click="toggleTypeFilter('other')" class="inline-flex items-center gap-1.5 hover:underline">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500 inline-block"></span>
+                        <span>{{index $.T "projects.manual.type_other"}} : <strong x-text="formatDays(summary.other.days)"></strong> (<span x-text="formatPct(summary.other.pct)"></span>)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Block 2: Aggregated Jira Tickets Table with Drill-Down -->
+            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="jira-tickets-summary">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.jira_tickets_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold"
+                              x-text="jiraTickets.length"></span>
+                    </div>
+                    <span class="text-xs font-medium text-gray-500"
+                          x-text="formatDays(summary.jira.days) + ' (' + formatPct(summary.jira.pct) + ')'"></span>
+                </div>
+                <div x-show="jiraTickets.length === 0" class="px-6 py-6 text-center text-sm text-gray-400">
+                    {{index $.T "projects.report.jira_tickets_empty"}}
+                </div>
+                <div x-show="jiraTickets.length > 0" class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-4 py-2.5 text-left w-8"></th>
+                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.jira_key"}}</th>
+                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.jira_title"}}</th>
+                                <th class="px-4 py-2.5 text-center">{{index $.T "projects.report.contributors"}}</th>
+                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.days_col"}}</th>
+                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_col"}}</th>
+                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_jira_col"}}</th>
+                                <th class="px-4 py-2.5 text-right"></th>
+                            </tr>
+                        </thead>
+                        <template x-for="ticket in jiraTickets" :key="ticket.key">
+                            <tbody class="border-t border-gray-100">
+                                <tr @click="toggleTicketExpand(ticket.key)"
+                                    class="hover:bg-gray-50 cursor-pointer transition">
+                                    <td class="px-4 py-2.5 text-gray-400">
+                                        <svg class="h-4 w-4 transition-transform"
+                                             :class="expandedTickets[ticket.key] ? 'rotate-90 text-gray-700' : ''"
+                                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                        </svg>
+                                    </td>
+                                    <td class="px-4 py-2.5 font-mono text-xs font-semibold whitespace-nowrap">
+                                        <button type="button"
+                                                x-show="jiraBaseURL && ticket.key !== '—'"
+                                                @click.stop="openJira(ticket.key)"
+                                                class="text-primary hover:underline"
+                                                x-text="ticket.key"></button>
+                                        <span x-show="!jiraBaseURL || ticket.key === '—'" class="text-gray-800" x-text="ticket.key"></span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-gray-800" x-text="ticket.title || '—'"></td>
+                                    <td class="px-4 py-2.5 text-center">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700"
+                                              x-text="ticket.contributorsCount"></span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap" x-text="formatDays(ticket.days)"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap" x-text="formatPct(ticket.pctOfTotal)"></td>
+                                    <td class="px-4 py-2.5 text-right text-blue-700 font-medium whitespace-nowrap" x-text="formatPct(ticket.pctOfJira)"></td>
+                                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                        <button type="button"
+                                                x-show="ticket.key !== '—'"
+                                                @click.stop="filterOnTicket(ticket.key)"
+                                                :title="'{{index $.T "projects.report.filter_this_ticket"}}'"
+                                                class="text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 transition">
+                                            {{index $.T "projects.report.filter_this_ticket"}}
+                                        </button>
+                                    </td>
+                                </tr>
+                                <!-- Drill-down row -->
+                                <tr x-show="expandedTickets[ticket.key]" x-cloak class="bg-gray-50/70">
+                                    <td colspan="8" class="px-6 py-4">
+                                        <div class="space-y-3">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span class="text-xs font-semibold text-gray-500 uppercase">{{index $.T "projects.report.contributors"}} :</span>
+                                                    <template x-for="u in ticket.byUser" :key="u.userId + ':' + u.userName">
+                                                        <button type="button" @click="toggleUserFilter(u.userName)"
+                                                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-white border border-gray-200 hover:border-gray-300 text-gray-700 shadow-sm transition">
+                                                            <span class="font-medium" x-text="u.userName"></span>
+                                                            <span class="text-blue-700 font-bold" x-text="formatDays(u.days)"></span>
+                                                            <span class="text-gray-400" x-text="'(' + u.entriesCount + ')'"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                                <button type="button" @click="openDetailForTicket(ticket.key)"
+                                                        class="text-xs text-primary hover:underline font-medium">
+                                                    {{index $.T "projects.report.open_detail"}}
+                                                </button>
+                                            </div>
+                                            <div class="overflow-x-auto bg-white rounded-lg border border-gray-200">
+                                                <table class="w-full text-xs">
+                                                    <thead class="bg-gray-50 text-gray-500 uppercase">
+                                                        <tr>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.date"}}</th>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.user"}}</th>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.manual.comments"}}</th>
+                                                            <th class="px-3 py-1.5 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-gray-100">
+                                                        <template x-for="entry in ticket.entries" :key="entry.id">
+                                                            <tr>
+                                                                <td class="px-3 py-1.5 font-mono text-gray-600 whitespace-nowrap" x-text="entry.date"></td>
+                                                                <td class="px-3 py-1.5 text-gray-800 font-medium whitespace-nowrap" x-text="entry.user_name"></td>
+                                                                <td class="px-3 py-1.5 text-gray-600" x-text="entry.comment || '—'"></td>
+                                                                <td class="px-3 py-1.5 text-right font-semibold text-gray-800 whitespace-nowrap" x-text="roundNum(entry.percentage, 1) + '%'"></td>
+                                                            </tr>
+                                                        </template>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </template>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Block 3: Breakdown by Collaborator -->
+            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="collaborators-summary">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.collaborators_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold"
+                              x-text="collaborators.length"></span>
+                    </div>
+                    <span class="text-xs text-gray-400">{{index $.T "projects.report.click_to_filter"}}</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.user"}}</th>
+                                <th class="px-4 py-2.5 text-right text-blue-700">{{index $.T "projects.manual.type_jira"}}</th>
+                                <th class="px-4 py-2.5 text-right text-amber-700">{{index $.T "projects.manual.type_servicenow"}}</th>
+                                <th class="px-4 py-2.5 text-right text-purple-700">{{index $.T "projects.manual.type_other"}}</th>
+                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.total"}}</th>
+                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_col"}}</th>
+                                <th class="px-4 py-2.5 w-36">{{index $.T "projects.report.breakdown_title"}}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <template x-for="c in collaborators" :key="c.userId + ':' + c.userName">
+                                <tr @click="toggleUserFilter(c.userName)"
+                                    :class="filterUser.trim().toLowerCase() === c.userName.trim().toLowerCase() ? 'bg-blue-50' : 'hover:bg-gray-50'"
+                                    class="cursor-pointer transition">
+                                    <td class="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap" x-text="c.userName"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap" x-text="c.jiraDays > 0 ? formatDays(c.jiraDays) : '—'"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap" x-text="c.snDays > 0 ? formatDays(c.snDays) : '—'"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap" x-text="c.otherDays > 0 ? formatDays(c.otherDays) : '—'"></td>
+                                    <td class="px-4 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap" x-text="formatDays(c.totalDays)"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap" x-text="formatPct(c.pctOfTotal)"></td>
+                                    <td class="px-4 py-2.5">
+                                        <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden flex">
+                                            <div x-show="c.jiraShare > 0" :style="'width:' + c.jiraShare + '%'" class="bg-blue-500"></div>
+                                            <div x-show="c.snShare > 0" :style="'width:' + c.snShare + '%'" class="bg-amber-500"></div>
+                                            <div x-show="c.otherShare > 0" :style="'width:' + c.otherShare + '%'" class="bg-purple-500"></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Block 4: Collapsible Daily Detail Table (collapsed by default) -->
+            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="daily-detail-section">
+                <button type="button" @click="showDetail = !showDetail"
+                        :aria-expanded="showDetail"
+                        class="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-gray-50 transition">
+                    <div class="flex items-center gap-2">
+                        <svg class="h-4 w-4 text-gray-500 transition-transform"
+                             :class="showDetail ? 'rotate-90' : ''"
+                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                        </svg>
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.daily_detail_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold"
+                              x-text="filteredActivities.length + ' {{index $.T "projects.report.entries_count"}}'"></span>
+                    </div>
+                    <span class="text-xs text-gray-500 font-medium" x-text="formatDays(summary.totalDays)"></span>
+                </button>
+                <div x-show="showDetail" x-cloak class="border-t border-gray-100 overflow-x-auto">
+                    <table class="w-full text-sm" id="team-activities-table">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
+                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.date"}}</th>
+                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.activity_type"}}</th>
+                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.activity_reference"}}</th>
+                                <th class="px-4 py-2 text-left">{{index $.T "projects.manual.comments"}}</th>
+                                <th class="px-4 py-2 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <template x-for="act in filteredActivities" :key="act.id">
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-4 py-2 text-gray-800 whitespace-nowrap" x-text="act.user_name"></td>
+                                    <td class="px-4 py-2 text-gray-600 font-mono text-xs whitespace-nowrap" x-text="act.date"></td>
+                                    <td class="px-4 py-2 whitespace-nowrap">
+                                        <span :class="act.activity_type === 'jira' ? 'bg-blue-100 text-blue-800' : (act.activity_type === 'servicenow' ? 'bg-amber-100 text-amber-800' : 'bg-purple-50 text-purple-700')"
+                                              class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                                              x-text="typeLabel(act.activity_type)"></span>
+                                    </td>
+                                    <td class="px-4 py-2 text-gray-600">
+                                        <template x-if="act.activity_type === 'jira'">
+                                            <span>
+                                                <button type="button"
+                                                        x-show="jiraBaseURL && act.jira_key"
+                                                        @click="openJira(act.jira_key)"
+                                                        class="text-primary hover:underline font-medium"
+                                                        x-text="act.jira_title ? (act.jira_key + ' - ' + act.jira_title) : act.jira_key"></button>
+                                                <span x-show="!jiraBaseURL || !act.jira_key"
+                                                      x-text="act.jira_title ? ((act.jira_key || '') + ' - ' + act.jira_title) : (act.jira_key || '—')"></span>
+                                            </span>
+                                        </template>
+                                        <template x-if="act.activity_type !== 'jira'">
+                                            <span>—</span>
+                                        </template>
+                                    </td>
+                                    <td class="px-4 py-2 text-gray-500" x-text="act.comment"></td>
+                                    <td class="px-4 py-2 text-right text-gray-800 font-semibold whitespace-nowrap"
+                                        x-text="roundNum(act.percentage, 1) + '% (' + formatDays((Number(act.percentage) || 0) / 100) + ')'"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {{end}}
+    </div>
+
+    <script defer src="/static/js/xlsx.full.min.js"></script>
+    {{else}}
+    <!-- Filters -->
+    <form method="GET" action="/admin/projects-report"
+          class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+        <div class="flex flex-wrap gap-3 items-end">
+            <div class="flex-1 min-w-[180px]">
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_text"}}</label>
+                <input type="text" name="q" value="{{.FilterText}}" placeholder="{{index $.T "projects.report.filter_text"}}"
+                       oninput="clearTimeout(this._t); this._t = setTimeout(() => this.form.requestSubmit(), 350)"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_status"}}</label>
+                <select name="active" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    <option value="">{{index $.T "projects.report.all"}}</option>
+                    <option value="1" {{if eq .FilterActive "1"}}selected{{end}}>{{index $.T "projects.report.active"}}</option>
+                    <option value="0" {{if eq .FilterActive "0"}}selected{{end}}>{{index $.T "projects.report.inactive"}}</option>
+                </select>
+            </div>
+            {{if .Teams}}
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.team"}}</label>
+                <select name="team" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    <option value="">{{index $.T "projects.report.all"}}</option>
+                    {{range .Teams}}
+                    <option value="{{.ID}}" {{if eq .ID $.Data.FilterTeam}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                </select>
+            </div>
+            {{end}}
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_from"}}</label>
+                <input type="month" name="date_from" value="{{.FilterDateFrom}}"
+                       onchange="scheduleDateRangeSubmit(this.form)"
+                       class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_to"}}</label>
+                <input type="month" name="date_to" value="{{.FilterDateTo}}"
+                       onchange="scheduleDateRangeSubmit(this.form)"
+                       class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.mini_project"}}</label>
+                <select name="mini" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    <option value="">{{index $.T "admin.all"}}</option>
+                    <option value="1" {{if eq .FilterMini "1"}}selected{{end}}>{{index $.T "admin.yes"}}</option>
+                    <option value="0" {{if eq .FilterMini "0"}}selected{{end}}>{{index $.T "admin.no"}}</option>
+                </select>
+            </div>
+            <a href="/admin/projects-report"
+               class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
+                {{index $.T "admin.reset"}}
+            </a>
         </div>
     </form>
 
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-        <div class="flex flex-wrap gap-3 items-end">
-            <div class="flex-1 min-w-[160px]">
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.user"}}</label>
-                <input type="text" id="filter-user" oninput="filterTeamActivities()" placeholder="{{index $.T "
-                    projects.report.filter_user"}}"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                {{if not .ManualTeams}}
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-                    {{index $.T "projects.report.no_manual_teams"}}
-                </div>
-                {{else if not .Activities}}
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-                    {{index $.T "projects.report.no_data"}}
-                </div>
+    <!-- Export button -->
+    <div class="flex justify-end mb-6">
+        <button onclick="exportProjectsReport()" class="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm transition">
+            {{index $.T "admin.export"}}
+        </button>
+    </div>
+
+    {{if not .Rows}}
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
+        {{index $.T "projects.report.no_data"}}
+    </div>
+    {{else}}
+    {{range $row := .Rows}}
+    <div class="bg-white rounded-xl shadow-md overflow-hidden mb-6">
+        <!-- Project header -->
+        <div class="px-5 py-3 bg-gray-50 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+                <span class="font-mono text-xs font-semibold text-gray-500 bg-gray-200 px-2 py-0.5 rounded">{{$row.Project.Code}}</span>
+                <span class="font-bold text-gray-900">{{$row.Project.Name}}</span>
+                {{if $row.Project.TeamName}}
+                <span class="text-xs text-gray-400">· {{$row.Project.TeamName}}</span>
+                {{end}}
+                {{if $row.Project.Active}}
+                <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.active"}}</span>
                 {{else}}
-                <!-- Empty state when client filters match zero rows -->
-                <div x-show="filteredActivities.length === 0" x-cloak
-                    class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-500 space-y-3">
-                    <p>{{index $.T "projects.report.no_filtered_data"}}</p>
-                    <button type="button" @click="resetFilters()"
-                        class="px-3 py-1.5 text-xs font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
-                        {{index $.T "projects.report.reset_filters"}}
-                    </button>
-                </div>
+                <span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.inactive"}}</span>
+                {{end}}
+                {{if $row.Project.MiniProject}}
+                <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "admin.projects.mini_project"}}</span>
+                {{end}}
+            </div>
+            <div class="text-sm text-gray-500">
+                {{$row.Project.StartDate}} → {{$row.Project.EndDate}}
+            </div>
+        </div>
 
-                <!-- Synthetic Dashboard -->
-                <div x-show="filteredActivities.length > 0" class="space-y-6">
-                    <!-- Block 1: KPI Cards + Stacked Breakdown Bar -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="activities-kpi-cards">
-                        <!-- Total Card -->
-                        <button type="button" @click="if (filterType) toggleTypeFilter(filterType)"
-                            class="text-left bg-white rounded-xl shadow-sm border border-gray-100 p-4 hover:bg-gray-50 transition">
-                            <div class="flex items-center justify-between mb-1">
-                                <span class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{index $.T
-                                    "projects.report.total"}}</span>
-                                <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium"
-                                    x-text="summary.totalEntries + ' {{index $.T "
-                                    projects.report.entries_count"}}'"></span>
-                            </div>
-                            <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.totalDays)"></div>
-                            <div class="text-xs text-gray-500 mt-1"
-                                x-text="summary.activeCollaborators + ' {{index $.T "
-                                projects.report.collaborators_count"}}'"></div>
-                        </button>
-
-                        <!-- Jira Card -->
-                        <button type="button" @click="toggleTypeFilter('jira')" :title="'{{index $.T "
-                            projects.report.click_to_filter"}}'"
-                            :class="filterType === 'jira' ? 'ring-2 ring-blue-500 border-indigo-300 bg-blue-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
-                            class="text-left rounded-xl shadow-sm border p-4 transition">
-                            <div class="flex items-center justify-between mb-1">
-                                <span class="text-xs font-semibold uppercase tracking-wide text-blue-700">{{index $.T
-                                    "projects.manual.type_jira"}}</span>
-                                <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold"
-                                    x-text="formatPct(summary.jira.pct)"></span>
-                            </div>
-                            <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.jira.days)"></div>
-                            <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
-                                <span x-text="summary.jiraTicketCount + ' {{index $.T "
-                                    projects.report.tickets_count"}}'"></span>
-                                <span x-show="filterType === 'jira'" class="text-blue-700 font-semibold">{{index $.T
-                                    "projects.report.active_filter"}}</span>
-                            </div>
-                        </button>
-
-                        <!-- ServiceNow & Run Card -->
-                        <button type="button" @click="toggleTypeFilter('servicenow')" :title="'{{index $.T "
-                            projects.report.click_to_filter"}}'"
-                            :class="filterType === 'servicenow' ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
-                            class="text-left rounded-xl shadow-sm border p-4 transition">
-                            <div class="flex items-center justify-between mb-1">
-                                <span class="text-xs font-semibold uppercase tracking-wide text-amber-700">{{index $.T
-                                    "projects.manual.type_servicenow"}}</span>
-                                <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold"
-                                    x-text="formatPct(summary.servicenow.pct)"></span>
-                            </div>
-                            <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.servicenow.days)">
-                            </div>
-                            <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
-                                <span x-text="summary.servicenow.entries + ' {{index $.T "
-                                    projects.report.entries_count"}}'"></span>
-                                <span x-show="filterType === 'servicenow'" class="text-amber-700 font-semibold">{{index
-                                    $.T "projects.report.active_filter"}}</span>
-                            </div>
-                        </button>
-
-                        <!-- Others Card -->
-                        <button type="button" @click="toggleTypeFilter('other')" :title="'{{index $.T "
-                            projects.report.click_to_filter"}}'"
-                            :class="filterType === 'other' ? 'ring-2 ring-purple-500 border-indigo-300 bg-purple-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
-                            class="text-left rounded-xl shadow-sm border p-4 transition">
-                            <div class="flex items-center justify-between mb-1">
-                                <span class="text-xs font-semibold uppercase tracking-wide text-purple-700">{{index $.T
-                                    "projects.manual.type_other"}}</span>
-                                <span
-                                    class="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold"
-                                    x-text="formatPct(summary.other.pct)"></span>
-                            </div>
-                            <div class="text-2xl font-bold text-gray-900" x-text="formatDays(summary.other.days)"></div>
-                            <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
-                                <span x-text="summary.other.entries + ' {{index $.T "
-                                    projects.report.entries_count"}}'"></span>
-                                <span x-show="filterType === 'other'" class="text-purple-700 font-semibold">{{index $.T
-                                    "projects.report.active_filter"}}</span>
-                            </div>
-                        </button>
-                    </div>
-                    <div class="flex-1 min-w-[140px]">
-                        <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                            "projects.report.activity_type"}}</label>
-                        <select id="filter-type" onchange="filterTeamActivities()"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                            <option value="">{{index $.T "projects.report.all"}}</option>
-                            <option value="jira">{{index $.T "projects.manual.type_jira"}}</option>
-                            <option value="servicenow">{{index $.T "projects.manual.type_servicenow"}}</option>
-                            <option value="other">{{index $.T "projects.manual.type_other"}}</option>
-                        </select>
-
-                        <!-- Stacked Breakdown Bar -->
-                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-                            <div class="flex items-center justify-between mb-2">
-                                <h2 class="text-sm font-semibold text-gray-800">{{index $.T
-                                    "projects.report.breakdown_title"}}</h2>
-                                <span class="text-xs text-gray-500" x-text="formatDays(summary.totalDays)"></span>
-                            </div>
-                            <div class="w-full h-4 bg-gray-100 rounded-full overflow-hidden flex">
-                                <div x-show="summary.jira.pct > 0" @click="toggleTypeFilter('jira')"
-                                    :style="'width:' + summary.jira.pct + '%'"
-                                    :title="typeLabel('jira') + ': ' + formatDays(summary.jira.days) + ' (' + formatPct(summary.jira.pct) + ')'"
-                                    class="bg-blue-500 hover:bg-blue-600 cursor-pointer transition-all"></div>
-                                <div x-show="summary.servicenow.pct > 0" @click="toggleTypeFilter('servicenow')"
-                                    :style="'width:' + summary.servicenow.pct + '%'"
-                                    :title="typeLabel('servicenow') + ': ' + formatDays(summary.servicenow.days) + ' (' + formatPct(summary.servicenow.pct) + ')'"
-                                    class="bg-amber-500 hover:bg-amber-600 cursor-pointer transition-all"></div>
-                                <div x-show="summary.other.pct > 0" @click="toggleTypeFilter('other')"
-                                    :style="'width:' + summary.other.pct + '%'"
-                                    :title="typeLabel('other') + ': ' + formatDays(summary.other.days) + ' (' + formatPct(summary.other.pct) + ')'"
-                                    class="bg-purple-500 hover:bg-purple-600 cursor-pointer transition-all"></div>
-                            </div>
-                            <div class="flex flex-wrap gap-4 mt-2.5 text-xs text-gray-600">
-                                <button type="button" @click="toggleTypeFilter('jira')"
-                                    class="inline-flex items-center gap-1.5 hover:underline">
-                                    <span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
-                                    <span>{{index $.T "projects.manual.type_jira"}} : <strong
-                                            x-text="formatDays(summary.jira.days)"></strong> (<span
-                                            x-text="formatPct(summary.jira.pct)"></span>)</span>
-                                </button>
-                                <button type="button" @click="toggleTypeFilter('servicenow')"
-                                    class="inline-flex items-center gap-1.5 hover:underline">
-                                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
-                                    <span>{{index $.T "projects.manual.type_servicenow"}} : <strong
-                                            x-text="formatDays(summary.servicenow.days)"></strong> (<span
-                                            x-text="formatPct(summary.servicenow.pct)"></span>)</span>
-                                </button>
-                                <button type="button" @click="toggleTypeFilter('other')"
-                                    class="inline-flex items-center gap-1.5 hover:underline">
-                                    <span class="w-2.5 h-2.5 rounded-full bg-purple-500 inline-block"></span>
-                                    <span>{{index $.T "projects.manual.type_other"}} : <strong
-                                            x-text="formatDays(summary.other.days)"></strong> (<span
-                                            x-text="formatPct(summary.other.pct)"></span>)</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="flex-1 min-w-[160px]">
-                            <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                "projects.report.activity_reference"}}</label>
-                            <input type="text" id="filter-reference" oninput="filterTeamActivities()"
-                                placeholder="{{index $.T " projects.report.filter_reference"}}"
-                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-
-                            <!-- Block 2: Aggregated Jira Tickets Table with Drill-Down -->
-                            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100"
-                                id="jira-tickets-summary">
-                                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-                                    <div class="flex items-center gap-2">
-                                        <h2 class="text-base font-semibold text-gray-800">{{index $.T
-                                            "projects.report.jira_tickets_title"}}</h2>
-                                        <span
-                                            class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold"
-                                            x-text="jiraTickets.length"></span>
-                                    </div>
-                                    <span class="text-xs font-medium text-gray-500"
-                                        x-text="formatDays(summary.jira.days) + ' (' + formatPct(summary.jira.pct) + ')'"></span>
-                                </div>
-                                <div x-show="jiraTickets.length === 0"
-                                    class="px-6 py-6 text-center text-sm text-gray-400">
-                                    {{index $.T "projects.report.jira_tickets_empty"}}
-                                </div>
-                                <div x-show="jiraTickets.length > 0" class="overflow-x-auto">
-                                    <table class="w-full text-sm">
-                                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
-                                            <tr>
-                                                <th class="px-4 py-2.5 text-left w-8"></th>
-                                                <th class="px-4 py-2.5 text-left">{{index $.T
-                                                    "projects.report.jira_key"}}</th>
-                                                <th class="px-4 py-2.5 text-left">{{index $.T
-                                                    "projects.report.jira_title"}}</th>
-                                                <th class="px-4 py-2.5 text-center">{{index $.T
-                                                    "projects.report.contributors"}}</th>
-                                                <th class="px-4 py-2.5 text-right">{{index $.T
-                                                    "projects.report.days_col"}}</th>
-                                                <th class="px-4 py-2.5 text-right">{{index $.T
-                                                    "projects.report.share_col"}}</th>
-                                                <th class="px-4 py-2.5 text-right">{{index $.T
-                                                    "projects.report.share_jira_col"}}</th>
-                                                <th class="px-4 py-2.5 text-right"></th>
-                                            </tr>
-                                        </thead>
-                                        <template x-for="ticket in jiraTickets" :key="ticket.key">
-                                            <tbody class="border-t border-gray-100">
-                                                <tr @click="toggleTicketExpand(ticket.key)"
-                                                    class="hover:bg-gray-50 cursor-pointer transition">
-                                                    <td class="px-4 py-2.5 text-gray-400">
-                                                        <svg class="h-4 w-4 transition-transform"
-                                                            :class="expandedTickets[ticket.key] ? 'rotate-90 text-gray-700' : ''"
-                                                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round"
-                                                                stroke-width="2" d="M9 5l7 7-7 7" />
-                                                        </svg>
-                                                    </td>
-                                                    <td
-                                                        class="px-4 py-2.5 font-mono text-xs font-semibold whitespace-nowrap">
-                                                        <button type="button" x-show="jiraBaseURL && ticket.key !== '—'"
-                                                            @click.stop="openJira(ticket.key)"
-                                                            class="text-primary hover:underline"
-                                                            x-text="ticket.key"></button>
-                                                        <span x-show="!jiraBaseURL || ticket.key === '—'"
-                                                            class="text-gray-800" x-text="ticket.key"></span>
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-gray-800" x-text="ticket.title || '—'">
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-center">
-                                                        <span
-                                                            class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700"
-                                                            x-text="ticket.contributorsCount"></span>
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap"
-                                                        x-text="formatDays(ticket.days)"></td>
-                                                    <td class="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap"
-                                                        x-text="formatPct(ticket.pctOfTotal)"></td>
-                                                    <td class="px-4 py-2.5 text-right text-blue-700 font-medium whitespace-nowrap"
-                                                        x-text="formatPct(ticket.pctOfJira)"></td>
-                                                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                                                        <button type="button" x-show="ticket.key !== '—'"
-                                                            @click.stop="filterOnTicket(ticket.key)"
-                                                            :title="'{{index $.T "
-                                                            projects.report.filter_this_ticket"}}'"
-                                                            class="text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 transition">
-                                                            {{index $.T "projects.report.filter_this_ticket"}}
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                                <!-- Drill-down row -->
-                                                <tr x-show="expandedTickets[ticket.key]" x-cloak class="bg-gray-50/70">
-                                                    <td colspan="8" class="px-6 py-4">
-                                                        <div class="space-y-3">
-                                                            <div
-                                                                class="flex flex-wrap items-center justify-between gap-2">
-                                                                <div class="flex flex-wrap items-center gap-2">
-                                                                    <span
-                                                                        class="text-xs font-semibold text-gray-500 uppercase">{{index
-                                                                        $.T "projects.report.contributors"}} :</span>
-                                                                    <template x-for="u in ticket.byUser"
-                                                                        :key="u.userId + ':' + u.userName">
-                                                                        <button type="button"
-                                                                            @click="toggleUserFilter(u.userName)"
-                                                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-white border border-gray-200 hover:border-gray-300 text-gray-700 shadow-sm transition">
-                                                                            <span class="font-medium"
-                                                                                x-text="u.userName"></span>
-                                                                            <span class="text-blue-700 font-bold"
-                                                                                x-text="formatDays(u.days)"></span>
-                                                                            <span class="text-gray-400"
-                                                                                x-text="'(' + u.entriesCount + ')'"></span>
-                                                                        </button>
-                                                                    </template>
-                                                                </div>
-                                                                <button type="button"
-                                                                    @click="openDetailForTicket(ticket.key)"
-                                                                    class="text-xs text-primary hover:underline font-medium">
-                                                                    {{index $.T "projects.report.open_detail"}}
-                                                                </button>
-                                                            </div>
-                                                            <div
-                                                                class="overflow-x-auto bg-white rounded-lg border border-gray-200">
-                                                                <table class="w-full text-xs">
-                                                                    <thead class="bg-gray-50 text-gray-500 uppercase">
-                                                                        <tr>
-                                                                            <th class="px-3 py-1.5 text-left">{{index
-                                                                                $.T "projects.report.date"}}</th>
-                                                                            <th class="px-3 py-1.5 text-left">{{index
-                                                                                $.T "projects.report.user"}}</th>
-                                                                            <th class="px-3 py-1.5 text-left">{{index
-                                                                                $.T "projects.manual.comments"}}</th>
-                                                                            <th class="px-3 py-1.5 text-right">{{index
-                                                                                $.T
-                                                                                "projects.report.activity_percentage"}}
-                                                                            </th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody class="divide-y divide-gray-100">
-                                                                        <template x-for="entry in ticket.entries"
-                                                                            :key="entry.id">
-                                                                            <tr>
-                                                                                <td class="px-3 py-1.5 font-mono text-gray-600 whitespace-nowrap"
-                                                                                    x-text="entry.date"></td>
-                                                                                <td class="px-3 py-1.5 text-gray-800 font-medium whitespace-nowrap"
-                                                                                    x-text="entry.user_name"></td>
-                                                                                <td class="px-3 py-1.5 text-gray-600"
-                                                                                    x-text="entry.comment || '—'"></td>
-                                                                                <td class="px-3 py-1.5 text-right font-semibold text-gray-800 whitespace-nowrap"
-                                                                                    x-text="roundNum(entry.percentage, 1) + '%'">
-                                                                                </td>
-                                                                            </tr>
-                                                                        </template>
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            </tbody>
-                                        </template>
-                                    </table>
-                                </div>
-                            </div>
-                            <div class="flex-1 min-w-[160px]">
-                                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                    "projects.manual.comments"}}</label>
-                                <input type="text" id="filter-comment" oninput="filterTeamActivities()"
-                                    placeholder="{{index $.T " projects.report.filter_comment"}}"
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-
-                                <!-- Block 3: Breakdown by Collaborator -->
-                                <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100"
-                                    id="collaborators-summary">
-                                    <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-                                        <div class="flex items-center gap-2">
-                                            <h2 class="text-base font-semibold text-gray-800">{{index $.T
-                                                "projects.report.collaborators_title"}}</h2>
-                                            <span
-                                                class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold"
-                                                x-text="collaborators.length"></span>
-                                        </div>
-                                        <span class="text-xs text-gray-400">{{index $.T
-                                            "projects.report.click_to_filter"}}</span>
-                                    </div>
-                                    <div class="overflow-x-auto">
-                                        <table class="w-full text-sm">
-                                            <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
-                                                <tr>
-                                                    <th class="px-4 py-2.5 text-left">{{index $.T
-                                                        "projects.report.user"}}</th>
-                                                    <th class="px-4 py-2.5 text-right text-blue-700">{{index $.T
-                                                        "projects.manual.type_jira"}}</th>
-                                                    <th class="px-4 py-2.5 text-right text-amber-700">{{index $.T
-                                                        "projects.manual.type_servicenow"}}</th>
-                                                    <th class="px-4 py-2.5 text-right text-purple-700">{{index $.T
-                                                        "projects.manual.type_other"}}</th>
-                                                    <th class="px-4 py-2.5 text-right">{{index $.T
-                                                        "projects.report.total"}}</th>
-                                                    <th class="px-4 py-2.5 text-right">{{index $.T
-                                                        "projects.report.share_col"}}</th>
-                                                    <th class="px-4 py-2.5 w-36">{{index $.T
-                                                        "projects.report.breakdown_title"}}</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody class="divide-y divide-gray-100">
-                                                <template x-for="c in collaborators" :key="c.userId + ':' + c.userName">
-                                                    <tr @click="toggleUserFilter(c.userName)"
-                                                        :class="filterUser.trim().toLowerCase() === c.userName.trim().toLowerCase() ? 'bg-blue-50' : 'hover:bg-gray-50'"
-                                                        class="cursor-pointer transition">
-                                                        <td class="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap"
-                                                            x-text="c.userName"></td>
-                                                        <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap"
-                                                            x-text="c.jiraDays > 0 ? formatDays(c.jiraDays) : '—'"></td>
-                                                        <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap"
-                                                            x-text="c.snDays > 0 ? formatDays(c.snDays) : '—'"></td>
-                                                        <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap"
-                                                            x-text="c.otherDays > 0 ? formatDays(c.otherDays) : '—'">
-                                                        </td>
-                                                        <td class="px-4 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap"
-                                                            x-text="formatDays(c.totalDays)"></td>
-                                                        <td class="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap"
-                                                            x-text="formatPct(c.pctOfTotal)"></td>
-                                                        <td class="px-4 py-2.5">
-                                                            <div
-                                                                class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden flex">
-                                                                <div x-show="c.jiraShare > 0"
-                                                                    :style="'width:' + c.jiraShare + '%'"
-                                                                    class="bg-blue-500"></div>
-                                                                <div x-show="c.snShare > 0"
-                                                                    :style="'width:' + c.snShare + '%'"
-                                                                    class="bg-amber-500"></div>
-                                                                <div x-show="c.otherShare > 0"
-                                                                    :style="'width:' + c.otherShare + '%'"
-                                                                    class="bg-purple-500"></div>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                </template>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="flex justify-end mb-4">
-                            <button onclick="exportTeamActivities()"
-                                class="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm transition">
-                                {{index $.T "admin.export"}}
-                            </button>
-                        </div>
-
-                        {{if not .ManualTeams}}
-                        <div
-                            class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-                            {{index $.T "projects.report.no_manual_teams"}}
-                        </div>
-                        {{else if not .Activities}}
-                        <div
-                            class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-                            {{index $.T "projects.report.no_data"}}
-                        </div>
-                        {{else}}
-                        <div class="bg-white rounded-xl shadow-md overflow-hidden">
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-sm" id="team-activities-table">
-                                    <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
-                                        <tr>
-                                            <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
-                                            <th class="px-4 py-2 text-left">{{index $.T "projects.report.date"}}</th>
-                                            <th class="px-4 py-2 text-left">{{index $.T
-                                                "projects.report.activity_type"}}</th>
-                                            <th class="px-4 py-2 text-left">{{index $.T
-                                                "projects.report.activity_reference"}}</th>
-                                            <th class="px-4 py-2 text-left">{{index $.T "projects.manual.comments"}}
-                                            </th>
-                                            <th class="px-4 py-2 text-right">{{index $.T
-                                                "projects.report.activity_percentage"}}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {{range .Activities}}
-                                        <tr class="border-t border-gray-100 hover:bg-gray-50" data-user="{{.UserName}}"
-                                            data-type="{{.ActivityType}}" data-reference="{{.JiraKey}} {{.JiraTitle}}"
-                                            data-comment="{{.Comment}}">
-                                            <td class="px-4 py-2 text-gray-800">{{.UserName}}</td>
-                                            <td class="px-4 py-2 text-gray-600 font-mono text-xs">{{.Date}}</td>
-                                            <td class="px-4 py-2 text-gray-600">
-                                                {{if eq .ActivityType "jira"}}{{index $.T "projects.manual.type_jira"}}
-                                                {{else if eq .ActivityType "servicenow"}}{{index $.T
-                                                "projects.manual.type_servicenow"}}
-                                                {{else}}{{index $.T "projects.manual.type_other"}}{{end}}
-                                            </td>
-                                            <td class="px-4 py-2 text-gray-600">
-                                                {{if eq .ActivityType "jira"}}
-                                                {{if and .JiraKey $.Data.JiraBaseURL}}
-                                                <a href="#"
-                                                    onclick="openJiraTicketPopup('{{$.Data.JiraBaseURL}}/browse/{{.JiraKey}}'); return false;"
-                                                    class="text-primary hover:underline">{{.JiraKey}}{{if .JiraTitle}} -
-                                                    {{.JiraTitle}}{{end}}</a>
-                                                {{else}}{{.JiraKey}}{{if .JiraTitle}} - {{.JiraTitle}}{{end}}{{end}}
-                                                {{else}}—{{end}}
-                                            </td>
-                                            <td class="px-4 py-2 text-gray-500">{{.Comment}}</td>
-                                            <td class="px-4 py-2 text-right text-gray-800 font-semibold">{{fmtF
-                                                .Percentage}}%</td>
-                                        </tr>
-                                        {{end}}
-                                    </tbody>
-                                </table>
-                                <!-- Block 4: Collapsible Daily Detail Table (collapsed by default) -->
-                                <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100"
-                                    id="daily-detail-section">
-                                    <button type="button" @click="showDetail = !showDetail" :aria-expanded="showDetail"
-                                        class="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-gray-50 transition">
-                                        <div class="flex items-center gap-2">
-                                            <svg class="h-4 w-4 text-gray-500 transition-transform"
-                                                :class="showDetail ? 'rotate-90' : ''" fill="none" stroke="currentColor"
-                                                viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M9 5l7 7-7 7" />
-                                            </svg>
-                                            <h2 class="text-base font-semibold text-gray-800">{{index $.T
-                                                "projects.report.daily_detail_title"}}</h2>
-                                            <span
-                                                class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold"
-                                                x-text="filteredActivities.length + ' {{index $.T "
-                                                projects.report.entries_count"}}'"></span>
-                                        </div>
-                                        <span class="text-xs text-gray-500 font-medium"
-                                            x-text="formatDays(summary.totalDays)"></span>
-                                    </button>
-                                    <div x-show="showDetail" x-cloak class="border-t border-gray-100 overflow-x-auto">
-                                        <table class="w-full text-sm" id="team-activities-table">
-                                            <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
-                                                <tr>
-                                                    <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left">{{index $.T "projects.report.date"}}
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left">{{index $.T
-                                                        "projects.report.activity_type"}}</th>
-                                                    <th class="px-4 py-2 text-left">{{index $.T
-                                                        "projects.report.activity_reference"}}</th>
-                                                    <th class="px-4 py-2 text-left">{{index $.T
-                                                        "projects.manual.comments"}}</th>
-                                                    <th class="px-4 py-2 text-right">{{index $.T
-                                                        "projects.report.activity_percentage"}}</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody class="divide-y divide-gray-100">
-                                                <template x-for="act in filteredActivities" :key="act.id">
-                                                    <tr class="hover:bg-gray-50">
-                                                        <td class="px-4 py-2 text-gray-800 whitespace-nowrap"
-                                                            x-text="act.user_name"></td>
-                                                        <td class="px-4 py-2 text-gray-600 font-mono text-xs whitespace-nowrap"
-                                                            x-text="act.date"></td>
-                                                        <td class="px-4 py-2 whitespace-nowrap">
-                                                            <span
-                                                                :class="act.activity_type === 'jira' ? 'bg-blue-100 text-blue-800' : (act.activity_type === 'servicenow' ? 'bg-amber-100 text-amber-800' : 'bg-purple-50 text-purple-700')"
-                                                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-                                                                x-text="typeLabel(act.activity_type)"></span>
-                                                        </td>
-                                                        <td class="px-4 py-2 text-gray-600">
-                                                            <template x-if="act.activity_type === 'jira'">
-                                                                <span>
-                                                                    <button type="button"
-                                                                        x-show="jiraBaseURL && act.jira_key"
-                                                                        @click="openJira(act.jira_key)"
-                                                                        class="text-primary hover:underline font-medium"
-                                                                        x-text="act.jira_title ? (act.jira_key + ' - ' + act.jira_title) : act.jira_key"></button>
-                                                                    <span x-show="!jiraBaseURL || !act.jira_key"
-                                                                        x-text="act.jira_title ? ((act.jira_key || '') + ' - ' + act.jira_title) : (act.jira_key || '—')"></span>
-                                                                </span>
-                                                            </template>
-                                                            <template x-if="act.activity_type !== 'jira'">
-                                                                <span>—</span>
-                                                            </template>
-                                                        </td>
-                                                        <td class="px-4 py-2 text-gray-500" x-text="act.comment"></td>
-                                                        <td class="px-4 py-2 text-right text-gray-800 font-semibold whitespace-nowrap"
-                                                            x-text="roundNum(act.percentage, 1) + '% (' + formatDays((Number(act.percentage) || 0) / 100) + ')'">
-                                                        </td>
-                                                    </tr>
-                                                </template>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                            {{end}}
-                        </div>
+        {{if not $row.UserRows}}
+        <div class="px-5 py-4 text-sm text-gray-400">{{index $.T "projects.report.no_entries"}}</div>
+        {{else}}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="text-xs text-gray-500 uppercase tracking-wide">
+                    <tr>
+                        <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
+                        {{range $mk := $.Data.MonthKeys}}
+                        <th class="px-4 py-2 text-right{{if eq $mk $currentMonth}} font-bold text-gray-700{{end}}">{{$mk}}</th>
                         {{end}}
-
-                        <script defer src="/static/js/xlsx.full.min.js"></script>
-                        <script>
-                            function openJiraTicketPopup(url) {
-                                window.open(url, 'jira-ticket', 'width=1000,height=800,noopener,noreferrer');
-                            }
-
-                            function filterTeamActivities() {
-                                const userQ = (document.getElementById('filter-user')?.value || '').toLowerCase();
-                                const typeQ = document.getElementById('filter-type')?.value || '';
-                                const refQ = (document.getElementById('filter-reference')?.value || '').toLowerCase();
-                                const commentQ = (document.getElementById('filter-comment')?.value || '').toLowerCase();
-                                document.querySelectorAll('#team-activities-table tbody tr').forEach(function (row) {
-                                    const matches = row.dataset.user.toLowerCase().includes(userQ) &&
-                                        (!typeQ || row.dataset.type === typeQ) &&
-                                        row.dataset.reference.toLowerCase().includes(refQ) &&
-                                        row.dataset.comment.toLowerCase().includes(commentQ);
-                                    row.classList.toggle('hidden', !matches);
-                                });
-                            }
-
-                            function exportTeamActivities() {
-                                if (typeof XLSX === 'undefined') {
-                                    alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
-                                    return;
-                                }
-                                const el = document.getElementById('team-activities-table');
-                                if (!el) return;
-                                const wb = XLSX.utils.table_to_book(el, { sheet: 'Activities', raw: false });
-                                XLSX.writeFile(wb, 'team_activities_report.xlsx');
-                            }
-                        </script>
-                        {{else}}
-                        <!-- Filters -->
-                        <form method="GET" action="/admin/projects-report"
-                            class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-                            <div class="flex flex-wrap gap-3 items-end">
-                                <div class="flex-1 min-w-[180px]">
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "projects.report.filter_text"}}</label>
-                                    <input type="text" name="q" value="{{.FilterText}}" placeholder="{{index $.T "
-                                        projects.report.filter_text"}}"
-                                        oninput="clearTimeout(this._t); this._t = setTimeout(() => this.form.requestSubmit(), 350)"
-                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "projects.report.filter_status"}}</label>
-                                    <select name="active" onchange="this.form.requestSubmit()"
-                                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                        <option value="">{{index $.T "projects.report.all"}}</option>
-                                        <option value="1" {{if eq .FilterActive "1" }}selected{{end}}>{{index $.T
-                                            "projects.report.active"}}</option>
-                                        <option value="0" {{if eq .FilterActive "0" }}selected{{end}}>{{index $.T
-                                            "projects.report.inactive"}}</option>
-                                    </select>
-                                </div>
-                                {{if .Teams}}
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "admin.projects.team"}}</label>
-                                    <select name="team" onchange="this.form.requestSubmit()"
-                                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                        <option value="">{{index $.T "projects.report.all"}}</option>
-                                        {{range .Teams}}
-                                        <option value="{{.ID}}" {{if eq .ID $.Data.FilterTeam}}selected{{end}}>{{.Name}}
-                                        </option>
-                                        {{end}}
-                                    </select>
-                                </div>
-                                {{end}}
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "projects.report.date_from"}}</label>
-                                    <input type="month" name="date_from" value="{{.FilterDateFrom}}"
-                                        onchange="scheduleDateRangeSubmit(this.form)"
-                                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "projects.report.date_to"}}</label>
-                                    <input type="month" name="date_to" value="{{.FilterDateTo}}"
-                                        onchange="scheduleDateRangeSubmit(this.form)"
-                                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T
-                                        "admin.projects.mini_project"}}</label>
-                                    <select name="mini" onchange="this.form.requestSubmit()"
-                                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                                        <option value="">{{index $.T "admin.all"}}</option>
-                                        <option value="1" {{if eq .FilterMini "1" }}selected{{end}}>{{index $.T
-                                            "admin.yes"}}</option>
-                                        <option value="0" {{if eq .FilterMini "0" }}selected{{end}}>{{index $.T
-                                            "admin.no"}}</option>
-                                    </select>
-                                </div>
-                                <a href="/admin/projects-report"
-                                    class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
-                                    {{index $.T "admin.reset"}}
-                                </a>
-                            </div>
-                        </form>
-
-                        <!-- Export button -->
-                        <div class="flex justify-end mb-6">
-                            <button onclick="exportProjectsReport()"
-                                class="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm transition">
-                                {{index $.T "admin.export"}}
-                            </button>
-                        </div>
-
-                        {{if not .Rows}}
-                        <div
-                            class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-                            {{index $.T "projects.report.no_data"}}
-                        </div>
-                        {{else}}
-                        {{range $row := .Rows}}
-                        <div class="bg-white rounded-xl shadow-md overflow-hidden mb-6">
-                            <!-- Project header -->
-                            <div
-                                class="px-5 py-3 bg-gray-50 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                                <div class="flex items-center gap-3">
-                                    <span
-                                        class="font-mono text-xs font-semibold text-gray-500 bg-gray-200 px-2 py-0.5 rounded">{{$row.Project.Code}}</span>
-                                    <span class="font-bold text-gray-900">{{$row.Project.Name}}</span>
-                                    {{if $row.Project.TeamName}}
-                                    <span class="text-xs text-gray-400">· {{$row.Project.TeamName}}</span>
-                                    {{end}}
-                                    {{if $row.Project.Active}}
-                                    <span
-                                        class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{{index
-                                        $.T "projects.report.active"}}</span>
-                                    {{else}}
-                                    <span
-                                        class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{{index
-                                        $.T "projects.report.inactive"}}</span>
-                                    {{end}}
-                                    {{if $row.Project.MiniProject}}
-                                    <span
-                                        class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-medium">{{index
-                                        $.T "admin.projects.mini_project"}}</span>
-                                    {{end}}
-                                </div>
-                                <div class="text-sm text-gray-500">
-                                    {{$row.Project.StartDate}} → {{$row.Project.EndDate}}
-                                </div>
-                            </div>
-
-                            {{if not $row.UserRows}}
-                            <div class="px-5 py-4 text-sm text-gray-400">{{index $.T "projects.report.no_entries"}}
-                            </div>
-                            {{else}}
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-sm">
-                                    <thead class="text-xs text-gray-500 uppercase tracking-wide">
-                                        <tr>
-                                            <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
-                                            {{range $mk := $.Data.MonthKeys}}
-                                            <th
-                                                class="px-4 py-2 text-right{{if eq $mk $currentMonth}} font-bold text-gray-700{{end}}">
-                                                {{$mk}}</th>
-                                            {{end}}
-                                            <th class="px-4 py-2 text-right font-bold text-gray-600"
-                                                title="{{index $.T " projects.report.total_past_title"}}">{{index $.T
-                                                "projects.report.total_past"}}</th>
-                                            <th class="px-4 py-2 text-right font-bold text-gray-800"
-                                                title="{{index $.T " projects.report.total_todate_title"}}">{{index $.T
-                                                "projects.report.total_todate"}}</th>
-                                            <th class="px-4 py-2 text-right font-bold text-gray-900"
-                                                title="{{index $.T " projects.report.total_all_title"}}">{{index $.T
-                                                "projects.report.total_all"}}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {{range $urow := $row.UserRows}}
-                                        <tr class="border-t border-gray-100 hover:bg-gray-50">
-                                            <td class="px-4 py-2 text-gray-800">{{$urow.User.Name}}</td>
-                                            {{range $mk := $.Data.MonthKeys}}
-                                            <td class="px-4 py-2 text-right text-gray-600">{{fmtF (index
-                                                $urow.MonthlyDays $mk)}}</td>
-                                            {{end}}
-                                            <td class="px-4 py-2 text-right text-gray-600 font-medium">{{fmtF
-                                                $urow.TotalPastDays}}</td>
-                                            <td class="px-4 py-2 text-right text-gray-800 font-semibold">{{fmtF
-                                                $urow.TotalToDateDays}}</td>
-                                            <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF
-                                                $urow.TotalDays}}</td>
-                                        </tr>
-                                        {{end}}
-                                    </tbody>
-                                    <tfoot class="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-700">
-                                        <tr>
-                                            <td class="px-4 py-2">{{index $.T "projects.report.total"}}</td>
-                                            {{range $mk := $.Data.MonthKeys}}
-                                            <td class="px-4 py-2 text-right">{{fmtF (index $row.MonthTotals $mk)}}</td>
-                                            {{end}}
-                                            <td class="px-4 py-2 text-right text-gray-600 font-bold">{{fmtF
-                                                $row.TotalPastDays}}</td>
-                                            <td class="px-4 py-2 text-right text-gray-800 font-bold">{{fmtF
-                                                $row.TotalToDateDays}}</td>
-                                            <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF
-                                                $row.TotalDays}}</td>
-                                        </tr>
-                                    </tfoot>
-                                </table>
-                            </div>
-                            {{end}}
-                        </div>
+                        <th class="px-4 py-2 text-right font-bold text-gray-600" title="{{index $.T "projects.report.total_past_title"}}">{{index $.T "projects.report.total_past"}}</th>
+                        <th class="px-4 py-2 text-right font-bold text-gray-800" title="{{index $.T "projects.report.total_todate_title"}}">{{index $.T "projects.report.total_todate"}}</th>
+                        <th class="px-4 py-2 text-right font-bold text-gray-900" title="{{index $.T "projects.report.total_all_title"}}">{{index $.T "projects.report.total_all"}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range $urow := $row.UserRows}}
+                    <tr class="border-t border-gray-100 hover:bg-gray-50">
+                        <td class="px-4 py-2 text-gray-800">{{$urow.User.Name}}</td>
+                        {{range $mk := $.Data.MonthKeys}}
+                        <td class="px-4 py-2 text-right text-gray-600">{{fmtF (index $urow.MonthlyDays $mk)}}</td>
                         {{end}}
-                        {{end}}
-
-                        <!-- Hidden flat table used for Excel export -->
-                        <table id="projects-export-table" style="display:none" aria-hidden="true">
-                            <thead>
-                                <tr>
-                                    <th>{{index $.T "projects.report.user"}}</th>
-                                    <th>Project</th>
-                                    <th>Code</th>
-                                    {{range $mk := .MonthKeys}}<th>{{$mk}}</th>{{end}}
-                                    <th>{{index $.T "projects.report.total_past"}}</th>
-                                    <th>{{index $.T "projects.report.total_todate"}}</th>
-                                    <th>{{index $.T "projects.report.total_all"}}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {{range $row := .Rows}}
-                                {{range $urow := $row.UserRows}}
-                                <tr>
-                                    <td>{{$urow.User.Name}}</td>
-                                    <td>{{$row.Project.Name}}</td>
-                                    <td>{{$row.Project.Code}}</td>
-                                    {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $urow.MonthlyDays $mk)}}</td>
-                                    {{end}}
-                                    <td>{{fmtF $urow.TotalPastDays}}</td>
-                                    <td>{{fmtF $urow.TotalToDateDays}}</td>
-                                    <td>{{fmtF $urow.TotalDays}}</td>
-                                </tr>
-                                {{end}}
-                                <tr>
-                                    <td>{{index $.T "projects.report.total"}}</td>
-                                    <td>{{$row.Project.Name}}</td>
-                                    <td>{{$row.Project.Code}}</td>
-                                    {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $row.MonthTotals $mk)}}</td>
-                                    {{end}}
-                                    <td>{{fmtF $row.TotalPastDays}}</td>
-                                    <td>{{fmtF $row.TotalToDateDays}}</td>
-                                    <td>{{fmtF $row.TotalDays}}</td>
-                                </tr>
-                                {{end}}
-                            </tbody>
-                        </table>
-                        <script defer src="/static/js/xlsx.full.min.js"></script>
-                        <script>
-                            var _dateRangeTimer;
-                            function scheduleDateRangeSubmit(form) {
-                                clearTimeout(_dateRangeTimer);
-                                _dateRangeTimer = setTimeout(function () {
-                                    var from = form.querySelector('[name=date_from]').value;
-                                    var to = form.querySelector('[name=date_to]').value;
-                                    // Submit only when both fields are filled (apply filter)
-                                    // or both are empty (reset to default 3-month view).
-                                    if ((from && to) || (!from && !to)) {
-                                        form.requestSubmit();
-                                    }
-                                }, 400);
-                            }
-
-                            function exportProjectsReport() {
-                                if (typeof XLSX === 'undefined') {
-                                    alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
-                                    return;
-                                }
-                                const el = document.getElementById('projects-export-table');
-                                if (!el) return;
-                                const wb = XLSX.utils.table_to_book(el, { sheet: 'Projets', raw: false });
-                                XLSX.writeFile(wb, 'projects_report.xlsx');
-                            }
-                        </script>
-                        {{end}}
-                    </div>
+                        <td class="px-4 py-2 text-right text-gray-600 font-medium">{{fmtF $urow.TotalPastDays}}</td>
+                        <td class="px-4 py-2 text-right text-gray-800 font-semibold">{{fmtF $urow.TotalToDateDays}}</td>
+                        <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF $urow.TotalDays}}</td>
+                    </tr>
                     {{end}}
-                    {{end}}
+                </tbody>
+                <tfoot class="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-700">
+                    <tr>
+                        <td class="px-4 py-2">{{index $.T "projects.report.total"}}</td>
+                        {{range $mk := $.Data.MonthKeys}}
+                        <td class="px-4 py-2 text-right">{{fmtF (index $row.MonthTotals $mk)}}</td>
+                        {{end}}
+                        <td class="px-4 py-2 text-right text-gray-600 font-bold">{{fmtF $row.TotalPastDays}}</td>
+                        <td class="px-4 py-2 text-right text-gray-800 font-bold">{{fmtF $row.TotalToDateDays}}</td>
+                        <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF $row.TotalDays}}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {{end}}
+    </div>
+    {{end}}
+    {{end}}
+
+    <!-- Hidden flat table used for Excel export -->
+    <table id="projects-export-table" style="display:none" aria-hidden="true">
+        <thead>
+            <tr>
+                <th>{{index $.T "projects.report.user"}}</th>
+                <th>Project</th>
+                <th>Code</th>
+                {{range $mk := .MonthKeys}}<th>{{$mk}}</th>{{end}}
+                <th>{{index $.T "projects.report.total_past"}}</th>
+                <th>{{index $.T "projects.report.total_todate"}}</th>
+                <th>{{index $.T "projects.report.total_all"}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range $row := .Rows}}
+            {{range $urow := $row.UserRows}}
+            <tr>
+                <td>{{$urow.User.Name}}</td>
+                <td>{{$row.Project.Name}}</td>
+                <td>{{$row.Project.Code}}</td>
+                {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $urow.MonthlyDays $mk)}}</td>{{end}}
+                <td>{{fmtF $urow.TotalPastDays}}</td>
+                <td>{{fmtF $urow.TotalToDateDays}}</td>
+                <td>{{fmtF $urow.TotalDays}}</td>
+            </tr>
+            {{end}}
+            <tr>
+                <td>{{index $.T "projects.report.total"}}</td>
+                <td>{{$row.Project.Name}}</td>
+                <td>{{$row.Project.Code}}</td>
+                {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $row.MonthTotals $mk)}}</td>{{end}}
+                <td>{{fmtF $row.TotalPastDays}}</td>
+                <td>{{fmtF $row.TotalToDateDays}}</td>
+                <td>{{fmtF $row.TotalDays}}</td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+    <script defer src="/static/js/xlsx.full.min.js"></script>
+    <script>
+    var _dateRangeTimer;
+    function scheduleDateRangeSubmit(form) {
+        clearTimeout(_dateRangeTimer);
+        _dateRangeTimer = setTimeout(function() {
+            var from = form.querySelector('[name=date_from]').value;
+            var to   = form.querySelector('[name=date_to]').value;
+            // Submit only when both fields are filled (apply filter)
+            // or both are empty (reset to default 3-month view).
+            if ((from && to) || (!from && !to)) {
+                form.requestSubmit();
+            }
+        }, 400);
+    }
+
+    function exportProjectsReport() {
+        if (typeof XLSX === 'undefined') {
+            alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
+            return;
+        }
+        const el = document.getElementById('projects-export-table');
+        if (!el) return;
+        const wb = XLSX.utils.table_to_book(el, { sheet: 'Projets', raw: false });
+        XLSX.writeFile(wb, 'projects_report.xlsx');
+    }
+    </script>
+    {{end}}
+</div>
+{{end}}
+{{end}}
+
