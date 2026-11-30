@@ -7,7 +7,7 @@ import (
 )
 
 // Version is the application version, updated manually for each release (format: YYYYMMDD-X).
-const Version = "20261130-3"
+const Version = "20261130-4"
 
 // Config holds all application configuration loaded from environment variables.
 //
