@@ -17,7 +17,7 @@
     <div class="bg-white rounded-xl shadow-md p-4 mb-6 flex flex-wrap items-center gap-4">
         <div class="flex items-center gap-2">
             {{if .IsRange}}
-            <a href="/admin/activity?date_from={{.PrevDateFrom}}&date_to={{.PrevDateTo}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
+            <a href="/admin/activity?date_from={{.PrevDateFrom}}&date_to={{.PrevDateTo}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .AllTeamsMode}}&team=all{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
                class="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition" title="Previous period">
                 <svg class="h-4 w-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
@@ -34,21 +34,21 @@
                     {{.PeriodStartDay}} {{index $.T (printf "cal.month.%d" .PeriodStartMonth)}} {{.PeriodStartYear}} &ndash; {{.PeriodEndDay}} {{index $.T (printf "cal.month.%d" .PeriodEndMonth)}} {{.PeriodEndYear}}
                 {{end}}
             </span>
-            <a href="/admin/activity?date_from={{.NextDateFrom}}&date_to={{.NextDateTo}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
+            <a href="/admin/activity?date_from={{.NextDateFrom}}&date_to={{.NextDateTo}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .AllTeamsMode}}&team=all{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
                class="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition" title="Next period">
                 <svg class="h-4 w-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                 </svg>
             </a>
             {{else}}
-            <a href="/admin/activity?year={{.PrevYear}}&month={{.PrevMonth}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
+            <a href="/admin/activity?year={{.PrevYear}}&month={{.PrevMonth}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .AllTeamsMode}}&team=all{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
                class="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition">
                 <svg class="h-4 w-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
                 </svg>
             </a>
             <span class="text-lg font-semibold text-gray-800 min-w-[180px] text-center">{{index $.T (printf "cal.month.%d" .Month)}} {{.Year}}</span>
-            <a href="/admin/activity?year={{.NextYear}}&month={{.NextMonth}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
+            <a href="/admin/activity?year={{.NextYear}}&month={{.NextMonth}}{{if .SelectedDomainID}}&domain={{.SelectedDomainID}}{{else if .AllTeamsMode}}&team=all{{else if .SelectedTeamID}}&team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
                class="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition">
                 <svg class="h-4 w-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
@@ -74,7 +74,7 @@
                 {{index $.T "activity.apply"}}
             </button>
             {{if .IsRange}}
-            <a href="/admin/activity?{{if .SelectedDomainID}}domain={{.SelectedDomainID}}{{else}}team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
+            <a href="/admin/activity?{{if .SelectedDomainID}}domain={{.SelectedDomainID}}{{else if .AllTeamsMode}}team=all{{else}}team={{.SelectedTeamID}}{{end}}{{if .SelectedSite}}&site={{.SelectedSite}}{{end}}"
                class="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700 underline transition"
                title="{{index $.T "activity.reset"}}">
                 {{index $.T "activity.reset"}}
@@ -93,12 +93,20 @@
                 <option value="team:{{.ID}}" {{if and (eq .ID $selectedTeamID) (not $selectedDomainID)}}selected{{end}}>&nbsp;&nbsp;&nbsp;&nbsp;{{.Name}}</option>
                 {{end}}
                 {{end}}
+                {{if .ExtraLedTeams}}
+                {{range .ExtraLedTeams}}
+                <option value="team:{{.ID}}" {{if and (eq .ID $selectedTeamID) (not $selectedDomainID)}}selected{{end}}>👥 {{.Name}}</option>
+                {{end}}
+                {{end}}
             </select>
             {{else}}
             <select onchange="changeActivityScope('team', this.value)"
                     class="px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
+                {{if gt (len .Teams) 1}}
+                <option value="all" {{if .AllTeamsMode}}selected{{end}}>🌐 {{if .IsRestrictedLeader}}{{index $.T "activity.all_my_teams"}}{{else}}{{index $.T "activity.all_teams"}}{{end}}</option>
+                {{end}}
                 {{range .Teams}}
-                <option value="{{.ID}}" {{if eq .ID $selectedTeamID}}selected{{end}}>{{.Name}}</option>
+                <option value="{{.ID}}" {{if and (eq .ID $selectedTeamID) (not $.Data.AllTeamsMode)}}selected{{end}}>{{.Name}}</option>
                 {{end}}
             </select>
             {{end}}
@@ -244,7 +252,7 @@
     <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-800">{{index $.T "activity.team_summary"}}</h2>
         <div class="flex items-center gap-2">
-            {{if .SelectedDomainID}}
+            {{if or .SelectedDomainID .AllTeamsMode}}
             <button type="button" onclick="toggleAllTeamsActivity(true)"
                     class="px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm transition">
                 {{index $.T "logs.expand_all"}}
@@ -296,7 +304,7 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-                {{if .SelectedDomainID}}
+                {{if or .SelectedDomainID .AllTeamsMode}}
                 {{range $tg := .DomainTeamGroups}}
                 <!-- Team header row (always visible, click to toggle members) -->
                 <tr class="bg-indigo-50/70 hover:bg-indigo-100/70 border-t-2 border-indigo-200 cursor-pointer select-none transition"

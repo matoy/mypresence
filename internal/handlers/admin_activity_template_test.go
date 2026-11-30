@@ -584,4 +584,52 @@ func TestAdminActivityTemplate_DisplaysTrigramPrefix(t *testing.T) {
 	}
 }
 
+func TestAdminActivityTemplate_AllTeamsModeRendersDropdownAndGroups(t *testing.T) {
+	data := baseActivityPageData()
+	data["Teams"] = []models.Team{
+		{ID: 1, Name: "Team A"},
+		{ID: 2, Name: "Team B"},
+	}
+	data["SelectedTeamID"] = int64(0)
+	data["SelectedDomainID"] = int64(0)
+	data["AllTeamsMode"] = true
+	data["IsRestrictedLeader"] = true
+	data["ShowDailyBreakdown"] = false
+	data["DomainTeamGroups"] = []DomainTeamGroup{
+		{
+			Team: models.Team{ID: 1, Name: "Team A"},
+			Stats: []models.UserStats{{
+				User:         models.User{ID: 1, Name: "Alice Dupont"},
+				StatusCounts: map[int64]float64{1: 20},
+				BillableDays: 20,
+				OnSiteDays:   13,
+			}},
+			TotalWorkingDays: 20,
+			WorkingDaysExcl:  20,
+			TotalOnSite:      13,
+			TotalBillable:    20,
+		},
+		{
+			Team:             models.Team{ID: 2, Name: "Team B"},
+			Stats:            nil,
+			TotalWorkingDays: 0,
+			WorkingDaysExcl:  20,
+		},
+	}
+
+	html := renderAdminActivityContent(t, data)
+	if !strings.Contains(html, `<option value="all" selected>`) {
+		t.Errorf("expected selected 'all' option in team dropdown")
+	}
+	if !strings.Contains(html, `toggleAllTeamsActivity(true)`) {
+		t.Errorf("expected expand-all button in AllTeamsMode")
+	}
+	if !strings.Contains(html, `ADU - Alice Dupont`) {
+		t.Errorf("expected grouped member 'ADU - Alice Dupont' in AllTeamsMode")
+	}
+	if !strings.Contains(html, `team-member-row-2`) {
+		t.Errorf("expected empty team B group row in AllTeamsMode")
+	}
+}
+
 

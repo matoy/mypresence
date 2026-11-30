@@ -73,6 +73,21 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var extraLedTeams []models.Team
+	if len(myDomains) > 0 && len(teams) > 0 {
+		inDomain := make(map[int64]bool)
+		for _, ts := range teamsByDomain {
+			for _, t := range ts {
+				inDomain[t.ID] = true
+			}
+		}
+		for _, t := range teams {
+			if !inDomain[t.ID] {
+				extraLedTeams = append(extraLedTeams, t)
+			}
+		}
+	}
+
 	// Activity viewers who don't manage a domain default to their own first
 	// team rather than an arbitrary one, which may show no data at all.
 	var preferredTeamID int64
@@ -82,7 +97,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	year, month, viewMode, teamID, domainID := normalizeActivityParams(r, time.Now(), teams, myTeamIDs, myDomains, preferredTeamID)
+	year, month, viewMode, teamID, domainID, allTeamsMode := normalizeActivityParams(r, time.Now(), teams, myTeamIDs, myDomains, preferredTeamID)
 
 	q := r.URL.Query()
 	dateFromParam := q.Get("date_from")
@@ -126,27 +141,32 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var stats []models.UserStats
-	var domainTeams []models.Team
+	var scopedTeams []models.Team
 	var allTeamMembers []models.User
 	var membersByTeam map[int64][]models.User
 	var preloadedPresences map[int64]map[string]map[string]int64
 	statsByUserID := make(map[int64]models.UserStats)
 
 	if domainID > 0 {
-		domainTeams = teamsByDomain[domainID]
-		if len(domainTeams) > 0 {
-			domainTeamIDs := collectTeamIDs(domainTeams)
+		scopedTeams = teamsByDomain[domainID]
+	} else if allTeamsMode {
+		scopedTeams = teams
+	}
+
+	if domainID > 0 || allTeamsMode {
+		if len(scopedTeams) > 0 {
+			scopedTeamIDs := collectTeamIDs(scopedTeams)
 			var deduped []models.User
-			deduped, membersByTeam, _ = h.DB.GetTeamsMemberGroupsAt(domainTeamIDs, startDate)
+			deduped, membersByTeam, _ = h.DB.GetTeamsMemberGroupsAt(scopedTeamIDs, startDate)
 			if len(deduped) > 0 {
 				userIDs := extractUserIDs(deduped)
 				countsByUser, _ := h.DB.GetUsersStatusCounts(userIDs, startDate, endDate)
-				allDomainStats := db.BuildUsersStats(deduped, statuses, countsByUser)
-				statsByUserID = make(map[int64]models.UserStats, len(allDomainStats))
-				for _, s := range allDomainStats {
+				allScopedStats := db.BuildUsersStats(deduped, statuses, countsByUser)
+				statsByUserID = make(map[int64]models.UserStats, len(allScopedStats))
+				for _, s := range allScopedStats {
 					statsByUserID[s.User.ID] = s
 				}
-				stats = allDomainStats
+				stats = allScopedStats
 			}
 		}
 	} else if teamID > 0 {
@@ -166,7 +186,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	if siteFilter != "" {
 		stats = filterStatsBySite(stats, siteFilter)
 	}
-	showDailyBreakdown := domainID == 0
+	showDailyBreakdown := domainID == 0 && !allTeamsMode
 
 	totalBillable, totalSetDays, statusTotals := computeStatusTotals(stats)
 
@@ -181,8 +201,8 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		for k, hol := range singleTeamHolidayMap {
 			holidayMap[k] = hol
 		}
-	} else if domainID > 0 {
-		for _, t := range domainTeams {
+	} else if domainID > 0 || allTeamsMode {
+		for _, t := range scopedTeams {
 			thm := cal.teamHolidayMap(countriesForMembers(membersByTeam[t.ID]))
 			for k, hol := range thm {
 				holidayMap[k] = hol
@@ -260,7 +280,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 
 	projectActivityByUser := make(map[int64]float64)
 	totalProjectDeclared := 0.0
-	showProjectActivity := !h.DisableProjects && domainID == 0
+	showProjectActivity := !h.DisableProjects && domainID == 0 && !allTeamsMode
 	if showProjectActivity {
 		if teamHasManualTimesheets(allTeams, teamID) {
 			projectActivityByUser, totalProjectDeclared = h.computeManualProjectActivityForRange(stats, startDate, endDate)
@@ -288,7 +308,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	ytdBillableByUser := make(map[int64]float64)
 	totalYTDBillable := 0.0
 	ytdStart := fmt.Sprintf("%04d-01-01", periodEndYear)
-	if (domainID > 0 || teamID > 0) && len(statUserIDs) > 0 {
+	if (domainID > 0 || allTeamsMode || teamID > 0) && len(statUserIDs) > 0 {
 		if m, err := h.DB.GetUsersBillableDays(statUserIDs, ytdStart, endDate); err == nil {
 			ytdBillableByUser = m
 			for _, d := range ytdBillableByUser {
@@ -303,7 +323,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	var execTotalBillable, execTotalOnSite, execTotalNotSet, execTotalWorkingDays, execProjectActivityPct float64
 	var execUserCount int
 	if showExecSummary && len(allTeams) > 0 {
-		if domainID > 0 && sameTeamIDSet(domainTeams, allTeams) {
+		if (domainID > 0 || allTeamsMode) && sameTeamIDSet(scopedTeams, allTeams) {
 			execStatusTotals = statusTotals
 			execTotalBillable = totalBillable
 			execTotalOnSite = totalOnSite
@@ -348,11 +368,11 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		domainGroups = append(domainGroups, domainGroupView{Domain: dm, Teams: teamsByDomain[dm.ID]})
 	}
 
-	// Build domain team groups purely in memory when a domain is selected (0 SQL queries inside loop)
+	// Build grouped team summaries purely in memory when a domain or all-teams scope is selected (0 SQL queries inside loop)
 	var domainTeamGroups []DomainTeamGroup
-	if domainID > 0 && len(domainTeams) > 0 {
-		sortedDomainTeams := make([]models.Team, len(domainTeams))
-		copy(sortedDomainTeams, domainTeams)
+	if (domainID > 0 || allTeamsMode) && len(scopedTeams) > 0 {
+		sortedDomainTeams := make([]models.Team, len(scopedTeams))
+		copy(sortedDomainTeams, scopedTeams)
 		sort.Slice(sortedDomainTeams, func(i, j int) bool { return sortedDomainTeams[i].Name < sortedDomainTeams[j].Name })
 		domainTeamGroups = make([]DomainTeamGroup, 0, len(sortedDomainTeams))
 
@@ -423,6 +443,9 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		"TotalProjectDeclared":   totalProjectDeclared,
 		"SelectedTeamID":         teamID,
 		"SelectedDomainID":       domainID,
+		"AllTeamsMode":           allTeamsMode,
+		"IsRestrictedLeader":     myTeamIDs != nil,
+		"ExtraLedTeams":          extraLedTeams,
 		"DomainTeamGroups":       domainTeamGroups,
 		"ShowDailyBreakdown":     showDailyBreakdown,
 		"Year":                   year,
@@ -1114,18 +1137,21 @@ func (h *ActivityHandler) computeManualProjectActivityForRange(stats []models.Us
 	return
 }
 
-// normalizeActivityParams parses and normalizes the year, month, viewMode, teamID
-// and domainID query parameters, applying defaults and enforcing team-leader /
-// domain-manager access restrictions. preferredTeamID, when set, is used as the
-// default team instead of the alphabetically first one (e.g. the user's own team).
-func normalizeActivityParams(r *http.Request, now time.Time, teams []models.Team, myTeamIDs map[int64]bool, myDomains []models.Domain, preferredTeamID int64) (year, month int, viewMode string, teamID, domainID int64) {
+// normalizeActivityParams parses and normalizes the year, month, viewMode, teamID,
+// domainID and allTeamsMode query parameters, applying defaults and enforcing
+// team-leader / domain-manager access restrictions. preferredTeamID, when set, is
+// used as the default team instead of the alphabetically first one (e.g. the user's own team).
+func normalizeActivityParams(r *http.Request, now time.Time, teams []models.Team, myTeamIDs map[int64]bool, myDomains []models.Domain, preferredTeamID int64) (year, month int, viewMode string, teamID, domainID int64, allTeamsMode bool) {
 	myDomainIDs := map[int64]bool{}
 	for _, dm := range myDomains {
 		myDomainIDs[dm.ID] = true
 	}
 	year, _ = strconv.Atoi(r.URL.Query().Get("year"))
 	month, _ = strconv.Atoi(r.URL.Query().Get("month"))
-	teamID, _ = strconv.ParseInt(r.URL.Query().Get("team"), 10, 64)
+	rawTeam := strings.TrimSpace(r.URL.Query().Get("team"))
+	if rawTeam != "all" {
+		teamID, _ = strconv.ParseInt(rawTeam, 10, 64)
+	}
 	domainID, _ = strconv.ParseInt(r.URL.Query().Get("domain"), 10, 64)
 	viewMode = r.URL.Query().Get("view")
 	if year == 0 {
@@ -1143,12 +1169,17 @@ func normalizeActivityParams(r *http.Request, now time.Time, teams []models.Team
 	// When no team/domain was explicitly requested, a domain manager
 	// defaults to the aggregated view of their first managed domain rather
 	// than an arbitrary team, which may show no data at all.
-	if domainID == 0 && teamID == 0 && len(myDomains) > 0 {
+	if domainID == 0 && rawTeam == "" && len(myDomains) > 0 {
 		domainID = myDomains[0].ID
 	}
 	if domainID > 0 {
 		// A domain selection takes precedence over any team selection.
-		return year, month, viewMode, 0, domainID
+		return year, month, viewMode, 0, domainID, false
+	}
+	// Consolidated "all teams" view: explicit ?team=all, or default for a
+	// restricted team leader managing multiple teams with no domain.
+	if (rawTeam == "all" || (rawTeam == "" && myTeamIDs != nil && preferredTeamID == 0)) && len(teams) > 1 {
+		return year, month, viewMode, 0, 0, true
 	}
 	if teamID == 0 && preferredTeamID > 0 {
 		teamID = preferredTeamID

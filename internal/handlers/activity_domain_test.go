@@ -187,3 +187,140 @@ func TestActivityPage_TeamLeaderDomainManagerCanSelectAnyDomainTeam(t *testing.T
 		t.Fatalf("expected 200 from ActivityAPI, got %d: %s", apiW.Code, apiW.Body.String())
 	}
 }
+
+// TestActivityPage_MultiTeamLeaderDefaultsToAllTeamsView verifies that a team
+// leader managing multiple teams (even if their alphabetically first team is empty)
+// gets the consolidated multi-team view by default, and can still switch between
+// individual teams (?team=<id>) and ?team=all.
+func TestActivityPage_MultiTeamLeaderDefaultsToAllTeamsView(t *testing.T) {
+	d := newExtraTestDB(t)
+
+	statusID, _ := d.CreateStatus(models.Status{Name: "On site", Color: "#22c55e", Billable: true, OnSite: true, SortOrder: 1})
+
+	leaderID, _ := d.CreateLocalUser("multileader@test.com", "Multi Leader", "password1")
+	bobID, _ := d.CreateLocalUser("multibob@test.com", "Bob Multi", "password1")
+	aliceID, _ := d.CreateLocalUser("multialice@test.com", "Alice Multi", "password1")
+	unledUserID, _ := d.CreateLocalUser("unleduser@test.com", "Dave Unled", "password1")
+
+	emptyTeam, _ := d.CreateTeam("Alpha Empty")
+	teamB, _ := d.CreateTeam("Beta Squad")
+	teamC, _ := d.CreateTeam("Gamma Squad")
+	unledTeam, _ := d.CreateTeam("Delta Unled")
+	_ = d.AddTeamMember(teamB, bobID)
+	_ = d.AddTeamMember(teamC, aliceID)
+	_ = d.AddTeamMember(unledTeam, unledUserID)
+	_ = d.SetPresences(bobID, []string{"2026-03-05", "2026-03-06"}, statusID, "")
+	_ = d.SetPresences(aliceID, []string{"2026-03-05"}, statusID, "")
+	_ = d.SetPresences(unledUserID, []string{"2026-03-05", "2026-03-06", "2026-03-09"}, statusID, "")
+
+	_ = d.SetTeamLeaders(emptyTeam, []int64{leaderID})
+	_ = d.SetTeamLeaders(teamB, []int64{leaderID})
+	_ = d.SetTeamLeaders(teamC, []int64{leaderID})
+
+	tok, err := d.CreateSession(leaderID)
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	var captured map[string]interface{}
+	h := &ActivityHandler{DB: d, Render: func(w http.ResponseWriter, r *http.Request, page string, data interface{}) {
+		captured = data.(map[string]interface{})
+	}, DisableProjects: true}
+
+	// 1. Default request without ?team= -> consolidated AllTeamsMode across all 3 led teams
+	req := httptest.NewRequest(http.MethodGet, "/admin/activity?year=2026&month=3", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ActivityPage)).ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	if allMode, _ := captured["AllTeamsMode"].(bool); !allMode {
+		t.Fatalf("expected AllTeamsMode=true for multi-team leader, got false")
+	}
+	if selTeam, _ := captured["SelectedTeamID"].(int64); selTeam != 0 {
+		t.Errorf("expected SelectedTeamID=0 in AllTeamsMode, got %v", selTeam)
+	}
+	groups := captured["DomainTeamGroups"].([]DomainTeamGroup)
+	if len(groups) != 3 {
+		t.Fatalf("expected 3 DomainTeamGroups, got %d", len(groups))
+	}
+	for _, g := range groups {
+		if g.Team.ID == unledTeam {
+			t.Fatalf("unled team %d must not appear in team leader's AllTeamsMode groups", unledTeam)
+		}
+	}
+	stats := captured["Stats"].([]models.UserStats)
+	if len(stats) != 2 {
+		t.Fatalf("expected 2 deduplicated users across led teams, got %d", len(stats))
+	}
+	for _, s := range stats {
+		if s.User.ID == unledUserID {
+			t.Fatalf("member of unled team (%d) must not appear in team leader's Stats", unledUserID)
+		}
+	}
+	if showDaily, _ := captured["ShowDailyBreakdown"].(bool); showDaily {
+		t.Errorf("expected ShowDailyBreakdown=false in consolidated AllTeamsMode")
+	}
+
+	// 2. Explicit ?team=<teamB> -> switches to single-team view with daily breakdown
+	reqTeam := httptest.NewRequest(http.MethodGet, "/admin/activity?year=2026&month=3&team="+strconvI64(teamB), nil)
+	reqTeam.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w2 := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ActivityPage)).ServeHTTP(w2, reqTeam)
+	if allMode, _ := captured["AllTeamsMode"].(bool); allMode {
+		t.Errorf("expected AllTeamsMode=false when explicit team selected")
+	}
+	if selTeam, _ := captured["SelectedTeamID"].(int64); selTeam != teamB {
+		t.Errorf("expected SelectedTeamID=%d, got %v", teamB, selTeam)
+	}
+	if showDaily, _ := captured["ShowDailyBreakdown"].(bool); !showDaily {
+		t.Errorf("expected ShowDailyBreakdown=true when single team selected")
+	}
+
+	// 3. Explicit ?team=all -> switches back to consolidated AllTeamsMode
+	reqAll := httptest.NewRequest(http.MethodGet, "/admin/activity?year=2026&month=3&team=all", nil)
+	reqAll.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w3 := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ActivityPage)).ServeHTTP(w3, reqAll)
+	if allMode, _ := captured["AllTeamsMode"].(bool); !allMode {
+		t.Errorf("expected AllTeamsMode=true for ?team=all")
+	}
+}
+
+// TestActivityPage_DomainManagerWithExtraLedTeam verifies that a domain manager
+// who also leads a team outside their managed domain receives ExtraLedTeams.
+func TestActivityPage_DomainManagerWithExtraLedTeam(t *testing.T) {
+	d := newExtraTestDB(t)
+
+	userID, _ := d.CreateLocalUser("mixed@test.com", "Mixed", "password1")
+	domTeam, _ := d.CreateTeam("InDomain")
+	extraTeam, _ := d.CreateTeam("OutsideDomain")
+	domID, _ := d.CreateDomain("Dom One")
+	_ = d.UpdateTeamDomain(domTeam, domID)
+	_ = d.SetDomainManagers(domID, []int64{userID})
+	_ = d.SetTeamLeaders(extraTeam, []int64{userID})
+
+	tok, _ := d.CreateSession(userID)
+	var captured map[string]interface{}
+	h := &ActivityHandler{DB: d, Render: func(w http.ResponseWriter, r *http.Request, page string, data interface{}) {
+		captured = data.(map[string]interface{})
+	}, DisableProjects: true}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/activity?year=2026&month=3&team="+strconvI64(extraTeam), nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ActivityPage)).ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	if selTeam, _ := captured["SelectedTeamID"].(int64); selTeam != extraTeam {
+		t.Errorf("expected SelectedTeamID=%d, got %v", extraTeam, selTeam)
+	}
+	extraTeams := captured["ExtraLedTeams"].([]models.Team)
+	if len(extraTeams) != 1 || extraTeams[0].ID != extraTeam {
+		t.Errorf("expected ExtraLedTeams=[%d], got %+v", extraTeam, extraTeams)
+	}
+}
