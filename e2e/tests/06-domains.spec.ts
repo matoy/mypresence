@@ -99,6 +99,22 @@ test.describe('06 - Domains Management, Manager & Team Assignment & Scoped RBAC'
     await page.goto('/admin/teams');
     await expect(page.locator('body')).toContainText('E2E Domain Team');
 
+    // Verify /admin/teams filters persist in URL across page reloads
+    const searchInput = page.locator('input[x-model="filterText"]');
+    const membersSelect = page.locator('select[x-model="filterMembers"]');
+    await searchInput.fill('E2E Domain Team');
+    await membersSelect.selectOption('empty');
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Domain(\+|%20)Team/);
+    await expect(page).toHaveURL(/members=empty/);
+    await page.reload();
+    await expect(searchInput).toHaveValue('E2E Domain Team');
+    await expect(membersSelect).toHaveValue('empty');
+    await expect(page.locator('body')).toContainText('E2E Domain Team');
+    await page.locator('button', { hasText: /Réinitialiser|Reset/ }).click();
+    await expect(searchInput).toHaveValue('');
+    await expect(membersSelect).toHaveValue('all');
+    await expect(page).not.toHaveURL(/q=/);
+
     await logout(page);
     await loginLocal(page, mgrEmail, mgrPassword);
     healthGuard.allowExpected4xx = true;

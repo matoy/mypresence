@@ -1044,6 +1044,10 @@ function teamsAdmin(initialTeams, countriesCatalog, allUsers, initialSites) {
             try { users = JSON.parse(el.textContent); } catch (e) { users = []; }
         }
     }
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawMembers = urlParams.get('members') || 'all';
+    const initialMembers = ['all', 'with', 'empty'].includes(rawMembers) ? rawMembers : 'all';
+
     return {
         teams: teams || [],
         sites: sites || [],
@@ -1062,10 +1066,44 @@ function teamsAdmin(initialTeams, countriesCatalog, allUsers, initialSites) {
         newTeamActivityDays: 3,
         createError: '',
         showCreateModal: false,
-        filterText: '',
-        filterMembers: 'all',
-        filterSite: 'all',
-        filterDomain: 'all',
+        filterText: urlParams.get('q') || '',
+        filterMembers: initialMembers,
+        filterSite: urlParams.get('site') || 'all',
+        filterDomain: urlParams.get('domain') || 'all',
+
+        init() {
+            this.$watch('filterText', () => this.syncFiltersToUrl());
+            this.$watch('filterMembers', () => this.syncFiltersToUrl());
+            this.$watch('filterSite', () => this.syncFiltersToUrl());
+            this.$watch('filterDomain', () => this.syncFiltersToUrl());
+        },
+
+        syncFiltersToUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (this.filterText) {
+                params.set('q', this.filterText);
+            } else {
+                params.delete('q');
+            }
+            if (this.filterMembers && this.filterMembers !== 'all') {
+                params.set('members', this.filterMembers);
+            } else {
+                params.delete('members');
+            }
+            if (this.filterSite && this.filterSite !== 'all') {
+                params.set('site', this.filterSite);
+            } else {
+                params.delete('site');
+            }
+            if (this.filterDomain && this.filterDomain !== 'all') {
+                params.set('domain', this.filterDomain);
+            } else {
+                params.delete('domain');
+            }
+            const qs = params.toString();
+            const nextUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+            window.history.replaceState(null, '', nextUrl);
+        },
 
         get totalCount() {
             return (this.teams || []).length;
@@ -1080,6 +1118,7 @@ function teamsAdmin(initialTeams, countriesCatalog, allUsers, initialSites) {
             this.filterMembers = 'all';
             this.filterSite = 'all';
             this.filterDomain = 'all';
+            this.syncFiltersToUrl();
         },
 
         matchesTeam(teamOrName, memberCount) {
