@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/matoy/mypresence/internal/config"
@@ -17,9 +18,10 @@ import (
 
 // ProjectsHandler handles all project-management pages.
 type ProjectsHandler struct {
-	DB     *db.DB
-	Config *config.Config
-	Render func(w http.ResponseWriter, r *http.Request, page string, data interface{})
+	DB               *db.DB
+	Config           *config.Config
+	Render           func(w http.ResponseWriter, r *http.Request, page string, data interface{})
+	jiraDomainCCMiss sync.Map // string jiraKey -> time.Time negative cache
 }
 
 // ProjectsAPI returns project time-declaration data for the current user.

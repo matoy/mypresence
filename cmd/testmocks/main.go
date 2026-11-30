@@ -69,9 +69,10 @@ type MockO365Event struct {
 
 // MockJiraIssue defines a mock Jira ticket returned by search/jql.
 type MockJiraIssue struct {
-	Project string `json:"project"`
-	Key     string `json:"key"`
-	Summary string `json:"summary"`
+	Project  string `json:"project"`
+	Key      string `json:"key"`
+	Summary  string `json:"summary"`
+	DomainCC string `json:"domain_cc,omitempty"`
 }
 
 // MockJiraRequest records a call made to mock Jira search/jql.
@@ -145,10 +146,10 @@ func (s *State) resetLocked() {
 	s.o365Tokens = 0
 	s.o365Events = make(map[string]*MockO365Event)
 	s.jiraIssues = []MockJiraIssue{
-		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16"},
-		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID"},
-		{Project: "PRJ", Key: "PRJ-201", Summary: "Automatisation recette E2E"},
-		{Project: "OPS", Key: "OPS-11", Summary: "Observabilité & Alertes"},
+		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16", DomainCC: "Data Platform"},
+		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID", DomainCC: "Security"},
+		{Project: "PRJ", Key: "PRJ-201", Summary: "Automatisation recette E2E", DomainCC: "QA & DevOps"},
+		{Project: "OPS", Key: "OPS-11", Summary: "Observabilité & Alertes", DomainCC: "Infrastructure"},
 	}
 	s.jiraRequests = nil
 	s.emails = nil
@@ -532,6 +533,7 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 
 		jql := r.URL.Query().Get("jql")
 		projKey := extractJiraProjectFromJQL(jql)
+		keysFilter := extractJiraKeysFromJQL(jql)
 
 		state.mu.Lock()
 		state.jiraRequests = append(state.jiraRequests, MockJiraRequest{
@@ -542,12 +544,16 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 		})
 		var issues []map[string]interface{}
 		for _, is := range state.jiraIssues {
-			if projKey == "" || strings.EqualFold(is.Project, projKey) {
+			if (keysFilter == nil || keysFilter[strings.ToUpper(is.Key)]) && (projKey == "" || strings.EqualFold(is.Project, projKey)) {
+				fields := map[string]interface{}{
+					"summary": is.Summary,
+				}
+				if is.DomainCC != "" {
+					fields["customfield_12304"] = map[string]string{"value": is.DomainCC}
+				}
 				issues = append(issues, map[string]interface{}{
-					"key": is.Key,
-					"fields": map[string]string{
-						"summary": is.Summary,
-					},
+					"key":    is.Key,
+					"fields": fields,
 				})
 			}
 		}
@@ -616,6 +622,7 @@ func toStringMap(v interface{}) map[string]string {
 }
 
 var jqlProjectRe = regexp.MustCompile(`(?i)project\s*=\s*"?([A-Za-z0-9_-]+)"?`)
+var jqlKeyInRe = regexp.MustCompile(`(?i)\bkey\s+in\s*\(([^)]*)\)`)
 var linkExtractRe = regexp.MustCompile(`https?://[^\s<>"]+`)
 
 func extractJiraProjectFromJQL(jql string) string {
@@ -624,6 +631,21 @@ func extractJiraProjectFromJQL(jql string) string {
 		return m[1]
 	}
 	return ""
+}
+
+func extractJiraKeysFromJQL(jql string) map[string]bool {
+	m := jqlKeyInRe.FindStringSubmatch(jql)
+	if len(m) != 2 {
+		return nil
+	}
+	out := make(map[string]bool)
+	for _, part := range strings.Split(m[1], ",") {
+		k := strings.TrimSpace(strings.Trim(part, `"'`))
+		if k != "" {
+			out[strings.ToUpper(k)] = true
+		}
+	}
+	return out
 }
 
 func hasBearerAuth(r *http.Request) bool {

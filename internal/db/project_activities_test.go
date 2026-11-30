@@ -109,6 +109,65 @@ func TestCreateProjectActivity_And_GetProjectActivity(t *testing.T) {
 	}
 }
 
+func TestProjectActivity_DomainCC_CRUDAndRange(t *testing.T) {
+	d := newTestDB(t)
+	uid := seedUser(t, d, "domaincc@test.com")
+
+	id, err := d.CreateProjectActivityWithDomainCC(uid, "2026-05-04", models.ActivityTypeJira, "PROJ-9", "Domain work", "Retail", "notes", 50)
+	if err != nil {
+		t.Fatalf("CreateProjectActivityWithDomainCC: %v", err)
+	}
+	got, err := d.GetProjectActivity(id)
+	if err != nil {
+		t.Fatalf("GetProjectActivity: %v", err)
+	}
+	if got.JiraDomainCC != "Retail" {
+		t.Errorf("expected JiraDomainCC Retail, got %q", got.JiraDomainCC)
+	}
+
+	if err := d.UpdateProjectActivityWithDomainCC(id, models.ActivityTypeJira, "PROJ-9", "Domain work", "Digital", "notes", 100); err != nil {
+		t.Fatalf("UpdateProjectActivityWithDomainCC: %v", err)
+	}
+	byUser, err := d.GetActivitiesForUsersRange([]int64{uid}, "2026-05-01", "2026-05-31")
+	if err != nil {
+		t.Fatalf("GetActivitiesForUsersRange: %v", err)
+	}
+	if len(byUser[uid]) != 1 || byUser[uid][0].JiraDomainCC != "Digital" {
+		t.Errorf("expected JiraDomainCC Digital in range query, got %+v", byUser[uid])
+	}
+
+	if _, err := d.SetUserDayActivities(uid, "2026-05-05", []models.ProjectActivity{
+		{ActivityType: models.ActivityTypeJira, JiraKey: "PROJ-10", JiraTitle: "Batch", JiraDomainCC: "Supply Chain", Percentage: 100},
+	}); err != nil {
+		t.Fatalf("SetUserDayActivities: %v", err)
+	}
+	acts, err := d.ListUserActivitiesForRange(uid, "2026-05-05", "2026-05-05")
+	if err != nil || len(acts) != 1 || acts[0].JiraDomainCC != "Supply Chain" {
+		t.Errorf("expected JiraDomainCC Supply Chain after SetUserDayActivities, got %+v err=%v", acts, err)
+	}
+
+	// Empty jira_domain_cc row is backfilled without overwriting existing populated rows
+	idEmpty, err := d.CreateProjectActivity(uid, "2026-05-06", models.ActivityTypeJira, "INT-2780", "Old", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idPopulated, err := d.CreateProjectActivityWithDomainCC(uid, "2026-05-07", models.ActivityTypeJira, "INT-2780", "Existing", "Keep Me", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.BackfillJiraDomainCC(map[string]string{"INT-2780": "SET - SUPPLY UPSTREAM", "PRJ-X": ""}); err != nil {
+		t.Fatalf("BackfillJiraDomainCC: %v", err)
+	}
+	backfilled, _ := d.GetProjectActivity(idEmpty)
+	kept, _ := d.GetProjectActivity(idPopulated)
+	if backfilled.JiraDomainCC != "SET - SUPPLY UPSTREAM" {
+		t.Errorf("expected backfilled DomainCC 'SET - SUPPLY UPSTREAM', got %q", backfilled.JiraDomainCC)
+	}
+	if kept.JiraDomainCC != "Keep Me" {
+		t.Errorf("expected populated DomainCC 'Keep Me' preserved, got %q", kept.JiraDomainCC)
+	}
+}
+
 func TestGetProjectActivity_NotFound(t *testing.T) {
 	d := newTestDB(t)
 	if _, err := d.GetProjectActivity(99999); err == nil {

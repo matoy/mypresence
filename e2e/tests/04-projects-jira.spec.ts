@@ -75,11 +75,35 @@ test.describe('04 - Manual Teams Mode, Jira Ticket Selection & Reports', () => {
     await page.goto('/admin/projects-report?year=2026&month=12');
     await expect(page.locator('h1')).toBeVisible();
 
-    // Verify synthetic activities report view, Jira drill-down, collapsed detail & URL filter persistence
+    // Verify synthetic activities report view, Jira drill-down, Domain/CC filter, sorting & no horizontal scrollbar
     await page.goto(`/admin/projects-report?view=activities&team=${team.id}&year=2026&month=12`);
     await expect(page.locator('#activities-kpi-cards')).toBeVisible();
     await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('Data Platform');
     await expect(page.locator('#collaborators-summary')).toContainText('Alice');
+
+    // Domain/CC filter dropdown contains "Data Platform" and filters + persists in URL
+    const domainCCSelect = page.locator('#filter-domain-cc');
+    await expect(domainCCSelect).toContainText('Data Platform');
+    await domainCCSelect.selectOption('Data Platform');
+    await expect(page).toHaveURL(/domain_cc=Data(\+|%20)Platform/);
+    await page.reload();
+    await expect(domainCCSelect).toHaveValue('Data Platform');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await domainCCSelect.selectOption('');
+    await expect(page).not.toHaveURL(/domain_cc=/);
+
+    // Column sorting toggles aria-sort on both breakdown tables
+    const jiraKeyHeader = page.locator('#jira-tickets-summary thead th').filter({ hasText: /Ticket/i }).first();
+    await expect(jiraKeyHeader).toHaveAttribute('aria-sort', 'none');
+    await jiraKeyHeader.locator('button').click();
+    await expect(jiraKeyHeader).toHaveAttribute('aria-sort', 'ascending');
+    await jiraKeyHeader.locator('button').click();
+    await expect(jiraKeyHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const collabUserHeader = page.locator('#collaborators-summary thead th').first();
+    await collabUserHeader.locator('button').click();
+    await expect(collabUserHeader).toHaveAttribute('aria-sort', 'ascending');
 
     // Daily detail table is collapsed by default
     await expect(page.locator('#team-activities-table')).toBeHidden();
@@ -89,10 +113,12 @@ test.describe('04 - Manual Teams Mode, Jira Ticket Selection & Reports', () => {
     await ticketRow.click();
     await expect(page.locator('#jira-tickets-summary')).toContainText('2026-12-01');
 
-    // Expanding daily detail reveals #team-activities-table with PRJ-101
+    // Expanding daily detail reveals #team-activities-table with PRJ-101 and NO horizontal overflow
     await page.locator('#daily-detail-section > button').click();
     await expect(page.locator('#team-activities-table')).toBeVisible();
     await expect(page.locator('#team-activities-table')).toContainText('PRJ-101');
+    const detailOverflow = await page.locator('#daily-detail-section > div').evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(detailOverflow).toBe(false);
 
     // URL filter persistence across reload
     await page.locator('#filter-reference').fill('PRJ-101');

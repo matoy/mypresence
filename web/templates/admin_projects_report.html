@@ -176,6 +176,19 @@
                         <option value="other">{{index $.T "projects.manual.type_other"}}</option>
                     </select>
                 </div>
+                <div class="flex-1 min-w-[150px]">
+                    <label for="filter-domain-cc" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.domain_cc"}}</label>
+                    <select id="filter-domain-cc" x-model="filterDomainCC" @change="syncFiltersToURL()"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                        <option value="">{{index $.T "projects.report.all"}}</option>
+                        <template x-if="hasEmptyDomainCC || filterDomainCC === '__empty__'">
+                            <option value="__empty__" :selected="filterDomainCC === '__empty__'">{{index $.T "projects.report.domain_cc_empty"}}</option>
+                        </template>
+                        <template x-for="dcc in availableDomainCCs" :key="dcc">
+                            <option :value="dcc" :selected="filterDomainCC === dcc" x-text="dcc"></option>
+                        </template>
+                    </select>
+                </div>
                 <div class="flex-1 min-w-[160px]">
                     <label for="filter-reference" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.activity_reference"}}</label>
                     <input type="text" id="filter-reference" x-model="filterRef" @input="syncFiltersToURL()"
@@ -343,12 +356,48 @@
                         <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
                             <tr>
                                 <th class="px-4 py-2.5 text-left w-8"></th>
-                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.jira_key"}}</th>
-                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.jira_title"}}</th>
-                                <th class="px-4 py-2.5 text-center">{{index $.T "projects.report.contributors"}}</th>
-                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.days_col"}}</th>
-                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_col"}}</th>
-                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_jira_col"}}</th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'key')">
+                                    <button type="button" @click="sortJiraBy('key')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.jira_key"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'key' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'key' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'title')">
+                                    <button type="button" @click="sortJiraBy('title')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.jira_title"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'title' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'title' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'domainCC')">
+                                    <button type="button" @click="sortJiraBy('domainCC')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.domain_cc"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'domainCC' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'domainCC' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-center" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'contributorsCount')">
+                                    <button type="button" @click="sortJiraBy('contributorsCount')" class="inline-flex items-center justify-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.contributors"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'contributorsCount' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'contributorsCount' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'days')">
+                                    <button type="button" @click="sortJiraBy('days')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.days_col"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'days' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'days' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'pctOfTotal')">
+                                    <button type="button" @click="sortJiraBy('pctOfTotal')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_col"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'pctOfTotal' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'pctOfTotal' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'pctOfJira')">
+                                    <button type="button" @click="sortJiraBy('pctOfJira')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_jira_col"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'pctOfJira' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'pctOfJira' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
                                 <th class="px-4 py-2.5 text-right"></th>
                             </tr>
                         </thead>
@@ -372,6 +421,10 @@
                                         <span x-show="!jiraBaseURL || ticket.key === '—'" class="text-gray-800" x-text="ticket.key"></span>
                                     </td>
                                     <td class="px-4 py-2.5 text-gray-800" x-text="ticket.title || '—'"></td>
+                                    <td class="px-4 py-2.5 text-gray-600 text-xs">
+                                        <span x-show="ticket.domainCC" class="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium" x-text="ticket.domainCC"></span>
+                                        <span x-show="!ticket.domainCC" class="text-gray-400">—</span>
+                                    </td>
                                     <td class="px-4 py-2.5 text-center">
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700"
                                               x-text="ticket.contributorsCount"></span>
@@ -383,7 +436,7 @@
                                         <button type="button"
                                                 x-show="ticket.key !== '—'"
                                                 @click.stop="filterOnTicket(ticket.key)"
-                                                :title="'{{index $.T "projects.report.filter_this_ticket"}}'"
+                                                title="{{index $.T "projects.report.filter_this_ticket"}}"
                                                 class="text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 transition">
                                             {{index $.T "projects.report.filter_this_ticket"}}
                                         </button>
@@ -391,7 +444,7 @@
                                 </tr>
                                 <!-- Drill-down row -->
                                 <tr x-show="expandedTickets[ticket.key]" x-cloak class="bg-gray-50/70">
-                                    <td colspan="8" class="px-6 py-4">
+                                    <td colspan="9" class="px-6 py-4">
                                         <div class="space-y-3">
                                             <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <div class="flex flex-wrap items-center gap-2">
@@ -455,12 +508,42 @@
                     <table class="w-full text-sm">
                         <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
                             <tr>
-                                <th class="px-4 py-2.5 text-left">{{index $.T "projects.report.user"}}</th>
-                                <th class="px-4 py-2.5 text-right text-blue-700">{{index $.T "projects.manual.type_jira"}}</th>
-                                <th class="px-4 py-2.5 text-right text-amber-700">{{index $.T "projects.manual.type_servicenow"}}</th>
-                                <th class="px-4 py-2.5 text-right text-purple-700">{{index $.T "projects.manual.type_other"}}</th>
-                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.total"}}</th>
-                                <th class="px-4 py-2.5 text-right">{{index $.T "projects.report.share_col"}}</th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'userName')">
+                                    <button type="button" @click="sortCollabBy('userName')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.user"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'userName' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'userName' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right text-blue-700" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'jiraDays')">
+                                    <button type="button" @click="sortCollabBy('jiraDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-blue-800 transition ml-auto">
+                                        <span>{{index $.T "projects.manual.type_jira"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'jiraDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'jiraDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right text-amber-700" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'snDays')">
+                                    <button type="button" @click="sortCollabBy('snDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-amber-800 transition ml-auto">
+                                        <span>{{index $.T "projects.manual.type_servicenow"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'snDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'snDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right text-purple-700" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'otherDays')">
+                                    <button type="button" @click="sortCollabBy('otherDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-purple-800 transition ml-auto">
+                                        <span>{{index $.T "projects.manual.type_other"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'otherDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'otherDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'totalDays')">
+                                    <button type="button" @click="sortCollabBy('totalDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'totalDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'totalDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'pctOfTotal')">
+                                    <button type="button" @click="sortCollabBy('pctOfTotal')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_col"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'pctOfTotal' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'pctOfTotal' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
                                 <th class="px-4 py-2.5 w-36">{{index $.T "projects.report.breakdown_title"}}</th>
                             </tr>
                         </thead>
@@ -506,37 +589,38 @@
                     </div>
                     <span class="text-xs text-gray-500 font-medium" x-text="formatDays(summary.totalDays)"></span>
                 </button>
-                <div x-show="showDetail" x-cloak class="border-t border-gray-100 overflow-x-auto">
-                    <table class="w-full text-sm" id="team-activities-table">
+                <div x-show="showDetail" x-cloak class="border-t border-gray-100 overflow-hidden">
+                    <table class="w-full table-fixed text-sm" id="team-activities-table">
                         <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
                             <tr>
-                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
-                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.date"}}</th>
-                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.activity_type"}}</th>
-                                <th class="px-4 py-2 text-left">{{index $.T "projects.report.activity_reference"}}</th>
-                                <th class="px-4 py-2 text-left">{{index $.T "projects.manual.comments"}}</th>
-                                <th class="px-4 py-2 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
+                                <th class="w-[16%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.user"}}</th>
+                                <th class="w-[12%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.date"}}</th>
+                                <th class="w-[14%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_type"}}</th>
+                                <th class="w-[26%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_reference"}}</th>
+                                <th class="w-[20%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.manual.comments"}}</th>
+                                <th class="w-[12%] px-2 sm:px-3 py-2 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             <template x-for="act in filteredActivities" :key="act.id">
                                 <tr class="hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-gray-800 whitespace-nowrap" x-text="act.user_name"></td>
-                                    <td class="px-4 py-2 text-gray-600 font-mono text-xs whitespace-nowrap" x-text="act.date"></td>
-                                    <td class="px-4 py-2 whitespace-nowrap">
+                                    <td class="px-2 sm:px-3 py-2 text-gray-800 break-words align-top" x-text="act.user_name"></td>
+                                    <td class="px-2 sm:px-3 py-2 text-gray-600 font-mono text-xs break-words align-top" x-text="act.date"></td>
+                                    <td class="px-2 sm:px-3 py-2 align-top">
                                         <span :class="act.activity_type === 'jira' ? 'bg-blue-100 text-blue-800' : (act.activity_type === 'servicenow' ? 'bg-amber-100 text-amber-800' : 'bg-purple-50 text-purple-700')"
-                                              class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                                              class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium break-words max-w-full"
                                               x-text="typeLabel(act.activity_type)"></span>
                                     </td>
-                                    <td class="px-4 py-2 text-gray-600">
+                                    <td class="px-2 sm:px-3 py-2 text-gray-600 break-words align-top">
                                         <template x-if="act.activity_type === 'jira'">
-                                            <span>
+                                            <span class="block break-words">
                                                 <button type="button"
                                                         x-show="jiraBaseURL && act.jira_key"
                                                         @click="openJira(act.jira_key)"
-                                                        class="text-primary hover:underline font-medium"
+                                                        class="text-left text-primary hover:underline font-medium break-words max-w-full"
                                                         x-text="act.jira_title ? (act.jira_key + ' - ' + act.jira_title) : act.jira_key"></button>
                                                 <span x-show="!jiraBaseURL || !act.jira_key"
+                                                      class="break-words"
                                                       x-text="act.jira_title ? ((act.jira_key || '') + ' - ' + act.jira_title) : (act.jira_key || '—')"></span>
                                             </span>
                                         </template>
@@ -544,8 +628,8 @@
                                             <span>—</span>
                                         </template>
                                     </td>
-                                    <td class="px-4 py-2 text-gray-500" x-text="act.comment"></td>
-                                    <td class="px-4 py-2 text-right text-gray-800 font-semibold whitespace-nowrap"
+                                    <td class="px-2 sm:px-3 py-2 text-gray-500 break-words align-top" x-text="act.comment"></td>
+                                    <td class="px-2 sm:px-3 py-2 text-right text-gray-800 font-semibold break-words align-top"
                                         x-text="roundNum(act.percentage, 1) + '% (' + formatDays((Number(act.percentage) || 0) / 100) + ')'"></td>
                                 </tr>
                             </template>

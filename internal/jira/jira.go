@@ -40,20 +40,119 @@ func NewClient(baseURL, email, cloudID, token string) *Client {
 	}
 }
 
+const domainCCField = "customfield_12304"
+
 type searchResponse struct {
 	Issues []struct {
 		Key    string `json:"key"`
 		Fields struct {
-			Summary string `json:"summary"`
+			Summary           string          `json:"summary"`
+			CustomField12304 json.RawMessage `json:"customfield_12304"`
 		} `json:"fields"`
 	} `json:"issues"`
 	NextPageToken string `json:"nextPageToken"`
 	IsLast        bool   `json:"isLast"`
 }
 
+// extractCustomFieldValue extracts a human-readable string from a Jira custom
+// field payload (string, select object, cascading select, named object, or array).
+func extractCustomFieldValue(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var str string
+	if err := json.Unmarshal(raw, &str); err == nil {
+		return strings.TrimSpace(str)
+	}
+	var obj struct {
+		Value string `json:"value"`
+		Name  string `json:"name"`
+		Label string `json:"label"`
+		Child *struct {
+			Value string `json:"value"`
+		} `json:"child"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		if v := strings.TrimSpace(obj.Value); v != "" {
+			if obj.Child != nil {
+				if cv := strings.TrimSpace(obj.Child.Value); cv != "" {
+					return v + " - " + cv
+				}
+			}
+			return v
+		}
+		if n := strings.TrimSpace(obj.Name); n != "" {
+			return n
+		}
+		if l := strings.TrimSpace(obj.Label); l != "" {
+			return l
+		}
+		return ""
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal(raw, &arr); err == nil {
+		var vals []string
+		for _, elem := range arr {
+			if v := extractCustomFieldValue(elem); v != "" {
+				vals = append(vals, v)
+			}
+		}
+		return strings.Join(vals, ", ")
+	}
+	return ""
+}
+
 // maxSearchPages caps the number of pages fetched as a safety net against an
 // unexpectedly large or misbehaving result set.
-const maxSearchPages = 100
+const (
+	maxSearchPages = 100
+	keyBatchSize   = 50
+)
+
+func isValidJiraKey(k string) bool {
+	if len(k) < 2 || len(k) > 32 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// searchAllPages runs a paginated Jira JQL query up to maxSearchPages and returns
+// every matching ticket with summary and Domain/CC extracted.
+func (c *Client) searchAllPages(jql string) ([]models.JiraTicket, error) {
+	tickets := make([]models.JiraTicket, 0)
+	pageToken := ""
+	withDomainCC := 0
+	for page := 0; page < maxSearchPages; page++ {
+		parsed, err := c.searchPage(jql, pageToken)
+		if err != nil {
+			return nil, err
+		}
+		for _, issue := range parsed.Issues {
+			domainCC := extractCustomFieldValue(issue.Fields.CustomField12304)
+			if domainCC != "" {
+				withDomainCC++
+			}
+			tickets = append(tickets, models.JiraTicket{
+				Key:      issue.Key,
+				Title:    issue.Fields.Summary,
+				DomainCC: domainCC,
+			})
+		}
+		if parsed.IsLast || parsed.NextPageToken == "" {
+			break
+		}
+		pageToken = parsed.NextPageToken
+	}
+	slog.Info("jira.search_result", "count", len(tickets), "with_domain_cc", withDomainCC)
+	return tickets, nil
+}
 
 // SearchRecentTickets returns all tickets from the given Jira project key that
 // are epics (Epic or Epic (main topic)) or were updated within the last 30 days,
@@ -61,35 +160,60 @@ const maxSearchPages = 100
 // so this fetches every page until the API reports there are no more results.
 func (c *Client) SearchRecentTickets(projectKey string) ([]models.JiraTicket, error) {
 	jql := fmt.Sprintf("project = %q AND (issuetype = \"Epic\" OR issuetype = \"Epic (main topic)\" OR updated >= -30d) ORDER BY updated DESC", projectKey)
+	return c.searchAllPages(jql)
+}
 
-	tickets := make([]models.JiraTicket, 0)
-	pageToken := ""
-	for page := 0; page < maxSearchPages; page++ {
-		parsed, err := c.searchPage(jql, pageToken)
+// FetchTicketsByKeys fetches summary and Domain/CC for the given Jira issue
+// keys in batches using `key in (...)` JQL queries. Invalid keys are ignored.
+func (c *Client) FetchTicketsByKeys(keys []string) (map[string]models.JiraTicket, error) {
+	seen := make(map[string]bool, len(keys))
+	valid := make([]string, 0, len(keys))
+	for _, raw := range keys {
+		k := strings.TrimSpace(raw)
+		if k == "" || seen[k] || !isValidJiraKey(k) {
+			continue
+		}
+		seen[k] = true
+		valid = append(valid, k)
+	}
+	result := make(map[string]models.JiraTicket, len(valid))
+	if len(valid) == 0 {
+		return result, nil
+	}
+
+	for start := 0; start < len(valid); start += keyBatchSize {
+		end := start + keyBatchSize
+		if end > len(valid) {
+			end = len(valid)
+		}
+		quoted := make([]string, 0, end-start)
+		for _, k := range valid[start:end] {
+			quoted = append(quoted, fmt.Sprintf("%q", k))
+		}
+		jql := "key in (" + strings.Join(quoted, ",") + ")"
+		tickets, err := c.searchAllPages(jql)
 		if err != nil {
 			return nil, err
 		}
-		for _, issue := range parsed.Issues {
-			tickets = append(tickets, models.JiraTicket{Key: issue.Key, Title: issue.Fields.Summary})
+		for _, tk := range tickets {
+			result[tk.Key] = tk
 		}
-		if parsed.IsLast || parsed.NextPageToken == "" {
-			break
-		}
-		pageToken = parsed.NextPageToken
 	}
-	return tickets, nil
+	return result, nil
 }
 
 // searchPage performs a single page request against the Jira search API.
 func (c *Client) searchPage(jql, pageToken string) (*searchResponse, error) {
 	params := url.Values{
 		"jql":        {jql},
-		"fields":     {"summary"},
 		"maxResults": {"100"},
 	}
 	if pageToken != "" {
 		params.Set("nextPageToken", pageToken)
 	}
+	// Pass literal comma in fields=summary,customfield_12304 (not %2C) to match
+	// Jira Cloud gateway query expectations.
+	rawQuery := "fields=summary," + domainCCField + "&" + params.Encode()
 
 	var reqURL string
 	if c.CloudID != "" {
@@ -97,12 +221,12 @@ func (c *Client) searchPage(jql, pageToken string) (*searchResponse, error) {
 		if base == "" {
 			base = "https://api.atlassian.com"
 		}
-		reqURL = base + "/ex/jira/" + url.PathEscape(c.CloudID) + "/rest/api/3/search/jql?" + params.Encode()
+		reqURL = base + "/ex/jira/" + url.PathEscape(c.CloudID) + "/rest/api/3/search/jql?" + rawQuery
 	} else {
 		// The legacy GET /rest/api/3/search endpoint was removed by Atlassian
 		// (see https://developer.atlassian.com/changelog/#CHANGE-2046); use its
 		// replacement, /rest/api/3/search/jql, instead.
-		reqURL = c.BaseURL + "/rest/api/3/search/jql?" + params.Encode()
+		reqURL = c.BaseURL + "/rest/api/3/search/jql?" + rawQuery
 	}
 
 	req, err := http.NewRequest(http.MethodGet, reqURL, nil)

@@ -13,8 +13,8 @@ function darkModeToggle() {
             return '🖥️';
         },
         get label() {
-            if (this.mode === 'light') return (_t['nav.theme.light']  || 'Light');
-            if (this.mode === 'dark')  return (_t['nav.theme.dark']   || 'Dark');
+            if (this.mode === 'light') return (_t['nav.theme.light'] || 'Light');
+            if (this.mode === 'dark') return (_t['nav.theme.dark'] || 'Dark');
             return (_t['nav.theme.system'] || 'System');
         },
         cycle() {
@@ -184,9 +184,9 @@ function calendarApp(statuses, currentUserId, isAdmin, presences, reservationDet
 
         // Check if a cell is in the current selection
         isSelected(userId, date) {
-            return this.selecting && 
-                   this.selectedUserId === userId && 
-                   this.selectedDates.includes(date);
+            return this.selecting &&
+                this.selectedUserId === userId &&
+                this.selectedDates.includes(date);
         },
 
         // Apply a status to selected dates
@@ -1623,12 +1623,12 @@ function domainsAdmin(initialDomains) {
     let allUsers = window.allUsersForDomains || [];
     const usersEl = document.getElementById('admin-domains-users-data');
     if (usersEl && usersEl.textContent) {
-        try { allUsers = JSON.parse(usersEl.textContent); } catch (e) {}
+        try { allUsers = JSON.parse(usersEl.textContent); } catch (e) { }
     }
     let allTeams = window.allTeamsForDomains || [];
     const teamsEl = document.getElementById('admin-domains-teams-data');
     if (teamsEl && teamsEl.textContent) {
-        try { allTeams = JSON.parse(teamsEl.textContent); } catch (e) {}
+        try { allTeams = JSON.parse(teamsEl.textContent); } catch (e) { }
     }
     return {
         domains: domains || [],
@@ -1984,8 +1984,13 @@ function activitiesReportApp() {
 
         filterUser: '',
         filterType: '',
+        filterDomainCC: '',
         filterRef: '',
         filterComment: '',
+        jiraSortCol: 'days',
+        jiraSortDir: 'desc',
+        collabSortCol: 'totalDays',
+        collabSortDir: 'desc',
         expandedTickets: {},
         showDetail: false,
 
@@ -2013,12 +2018,32 @@ function activitiesReportApp() {
             const params = new URLSearchParams(window.location.search);
             this.filterUser = params.get('user') || '';
             this.filterType = params.get('type') || '';
+            this.filterDomainCC = params.get('domain_cc') || '';
             this.filterRef = params.get('ref') || '';
             this.filterComment = params.get('comment') || '';
+            this.$nextTick(() => {
+                const dccSel = document.getElementById('filter-domain-cc');
+                if (dccSel && this.filterDomainCC) {
+                    dccSel.value = this.filterDomainCC;
+                }
+            });
         },
 
         get hasActiveFilters() {
-            return !!(this.filterUser.trim() || this.filterType || this.filterRef.trim() || this.filterComment.trim());
+            return !!(this.filterUser.trim() || this.filterType || this.filterDomainCC || this.filterRef.trim() || this.filterComment.trim());
+        },
+
+        get availableDomainCCs() {
+            const set = new Set();
+            for (const a of this.activities) {
+                const v = (a.jira_domain_cc || '').trim();
+                if (v) set.add(v);
+            }
+            return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        },
+
+        get hasEmptyDomainCC() {
+            return this.activities.some((a) => !(a.jira_domain_cc || '').trim());
         },
 
         syncFiltersToURL() {
@@ -2033,6 +2058,7 @@ function activitiesReportApp() {
             };
             setOrDel('user', this.filterUser);
             setOrDel('type', this.filterType);
+            setOrDel('domain_cc', this.filterDomainCC);
             setOrDel('ref', this.filterRef);
             setOrDel('comment', this.filterComment);
             window.history.replaceState(null, '', url.toString());
@@ -2041,6 +2067,7 @@ function activitiesReportApp() {
         appendFilterParams(params) {
             if (this.filterUser.trim()) params.set('user', this.filterUser.trim());
             if (this.filterType) params.set('type', this.filterType);
+            if (this.filterDomainCC) params.set('domain_cc', this.filterDomainCC);
             if (this.filterRef.trim()) params.set('ref', this.filterRef.trim());
             if (this.filterComment.trim()) params.set('comment', this.filterComment.trim());
         },
@@ -2111,12 +2138,18 @@ function activitiesReportApp() {
         get filteredActivities() {
             const userQ = this.filterUser.trim().toLowerCase();
             const typeQ = this.filterType;
+            const domainCCQ = this.filterDomainCC;
             const refQ = this.filterRef.trim().toLowerCase();
             const commentQ = this.filterComment.trim().toLowerCase();
 
             return this.activities.filter((a) => {
                 if (userQ && !(a.user_name || '').toLowerCase().includes(userQ)) return false;
                 if (typeQ && a.activity_type !== typeQ) return false;
+                if (domainCCQ === '__empty__') {
+                    if ((a.jira_domain_cc || '').trim()) return false;
+                } else if (domainCCQ) {
+                    if ((a.jira_domain_cc || '').trim() !== domainCCQ) return false;
+                }
                 if (refQ) {
                     const refText = ((a.jira_key || '') + ' ' + (a.jira_title || '')).toLowerCase();
                     if (!refText.includes(refQ)) return false;
@@ -2124,6 +2157,44 @@ function activitiesReportApp() {
                 if (commentQ && !(a.comment || '').toLowerCase().includes(commentQ)) return false;
                 return true;
             });
+        },
+
+        compareText(a, b, dir) {
+            const sa = (a || '').trim();
+            const sb = (b || '').trim();
+            if (!sa && !sb) return 0;
+            if (!sa) return 1;
+            if (!sb) return -1;
+            return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' }) * (dir === 'asc' ? 1 : -1);
+        },
+
+        compareNum(a, b, dir) {
+            const diff = (Number(a) || 0) - (Number(b) || 0);
+            return dir === 'asc' ? diff : -diff;
+        },
+
+        sortTable(prefix, col, textCols) {
+            const colKey = prefix + 'SortCol';
+            const dirKey = prefix + 'SortDir';
+            if (this[colKey] === col) {
+                this[dirKey] = this[dirKey] === 'asc' ? 'desc' : 'asc';
+            } else {
+                this[colKey] = col;
+                this[dirKey] = textCols.includes(col) ? 'asc' : 'desc';
+            }
+        },
+
+        sortJiraBy(col) {
+            this.sortTable('jira', col, ['key', 'title', 'domainCC']);
+        },
+
+        sortCollabBy(col) {
+            this.sortTable('collab', col, ['userName']);
+        },
+
+        ariaSort(activeCol, activeDir, col) {
+            if (activeCol !== col) return 'none';
+            return activeDir === 'asc' ? 'ascending' : 'descending';
         },
 
         get summary() {
@@ -2185,13 +2256,19 @@ function activitiesReportApp() {
                     item = {
                         key,
                         title: (a.jira_title || '').trim(),
+                        domainCC: (a.jira_domain_cc || '').trim(),
                         pctSum: 0,
                         usersMap: new Map(),
                         entries: []
                     };
                     map.set(key, item);
-                } else if (!item.title && a.jira_title) {
-                    item.title = a.jira_title.trim();
+                } else {
+                    if (!item.title && a.jira_title) {
+                        item.title = a.jira_title.trim();
+                    }
+                    if (!item.domainCC && a.jira_domain_cc) {
+                        item.domainCC = a.jira_domain_cc.trim();
+                    }
                 }
                 item.pctSum += p;
                 item.entries.push(a);
@@ -2231,6 +2308,7 @@ function activitiesReportApp() {
                 result.push({
                     key: item.key,
                     title: item.title,
+                    domainCC: item.domainCC,
                     days,
                     pctOfTotal: totalPct > 0 ? (item.pctSum / totalPct) * 100 : 0,
                     pctOfJira: jiraTotalPct > 0 ? (item.pctSum / jiraTotalPct) * 100 : 0,
@@ -2240,7 +2318,18 @@ function activitiesReportApp() {
                 });
             }
 
-            return result.sort((a, b) => (b.days - a.days) || a.key.localeCompare(b.key));
+            const col = this.jiraSortCol;
+            const dir = this.jiraSortDir;
+            return result.sort((a, b) => {
+                let cmp = 0;
+                if (col === 'key' || col === 'title' || col === 'domainCC') {
+                    cmp = this.compareText(a[col], b[col], dir);
+                } else {
+                    cmp = this.compareNum(a[col], b[col], dir);
+                }
+                if (cmp !== 0) return cmp;
+                return (b.days - a.days) || this.compareText(a.key, b.key, 'asc');
+            });
         },
 
         get collaborators() {
@@ -2289,7 +2378,15 @@ function activitiesReportApp() {
                 });
             }
 
-            return result.sort((a, b) => (b.totalDays - a.totalDays) || a.userName.localeCompare(b.userName));
+            const col = this.collabSortCol;
+            const dir = this.collabSortDir;
+            return result.sort((a, b) => {
+                const cmp = col === 'userName'
+                    ? this.compareText(a.userName, b.userName, dir)
+                    : this.compareNum(a[col], b[col], dir);
+                if (cmp !== 0) return cmp;
+                return (b.totalDays - a.totalDays) || this.compareText(a.userName, b.userName, 'asc');
+            });
         },
 
         toggleTypeFilter(type) {
@@ -2339,6 +2436,7 @@ function activitiesReportApp() {
         resetFilters() {
             this.filterUser = '';
             this.filterType = '';
+            this.filterDomainCC = '';
             this.filterRef = '';
             this.filterComment = '';
             this.syncFiltersToURL();
@@ -2410,6 +2508,7 @@ function activitiesReportApp() {
                 [
                     t('projects.report.jira_key', 'Ticket'),
                     t('projects.report.jira_title', 'Title'),
+                    t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.report.contributors', 'Contributors'),
                     '#',
                     t('projects.report.days_col', 'Days (MD)'),
@@ -2422,6 +2521,7 @@ function activitiesReportApp() {
                 sheetJiraData.push([
                     tk.key,
                     tk.title,
+                    tk.domainCC || '',
                     contribList,
                     tk.contributorsCount,
                     this.roundNum(tk.days, 2),
@@ -2439,6 +2539,7 @@ function activitiesReportApp() {
                     t('projects.report.date', 'Date'),
                     t('projects.report.activity_type', 'Type'),
                     t('projects.report.activity_reference', 'Reference'),
+                    t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.manual.comments', 'Comments'),
                     t('projects.report.activity_percentage', '% of day'),
                     t('projects.report.days_col', 'Days (MD)')
@@ -2454,6 +2555,7 @@ function activitiesReportApp() {
                     a.date || '',
                     this.typeLabel(a.activity_type),
                     ref,
+                    a.jira_domain_cc || '',
                     a.comment || '',
                     this.roundNum(a.percentage, 1),
                     this.roundNum((Number(a.percentage) || 0) / 100, 2)

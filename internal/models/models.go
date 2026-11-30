@@ -778,6 +778,7 @@ type ProjectActivity struct {
 	ActivityType string    `json:"activity_type"`
 	JiraKey      string    `json:"jira_key"`
 	JiraTitle    string    `json:"jira_title"`
+	JiraDomainCC string    `json:"jira_domain_cc"`
 	Comment      string    `json:"comment"`
 	Percentage   float64   `json:"percentage"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -787,8 +788,9 @@ type ProjectActivity struct {
 // JiraTicket is a lightweight reference to a Jira issue, used to populate the
 // ticket picker when declaring a "jira" type activity.
 type JiraTicket struct {
-	Key   string `json:"key"`
-	Title string `json:"title"`
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	DomainCC string `json:"domain_cc"`
 }
 
 // ProjectUserMonth aggregates time per user for the report view.

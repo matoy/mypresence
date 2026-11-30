@@ -847,7 +847,7 @@ func TestAdminProjectsReportTemplate_ActivitiesViewRendersSynthesis(t *testing.T
 	}
 
 	acts := []models.ProjectActivity{
-		{ID: 1, UserID: 1, UserName: "Alice Dupont", Date: "2026-05-04", ActivityType: models.ActivityTypeJira, JiraKey: "PRJ-10", JiraTitle: "Feature A", Comment: "dev", Percentage: 100},
+		{ID: 1, UserID: 1, UserName: "Alice Dupont", Date: "2026-05-04", ActivityType: models.ActivityTypeJira, JiraKey: "PRJ-10", JiraTitle: "Feature A", JiraDomainCC: "Retail", Comment: "dev", Percentage: 100},
 		{ID: 2, UserID: 2, UserName: "Bob Martin", Date: "2026-05-05", ActivityType: models.ActivityTypeServiceNow, Comment: "INC-1", Percentage: 50},
 	}
 
@@ -902,11 +902,173 @@ func TestAdminProjectsReportTemplate_ActivitiesViewRendersSynthesis(t *testing.T
 		`id="collaborators-summary"`,
 		`id="daily-detail-section"`,
 		`id="team-activities-table"`,
+		`id="filter-domain-cc"`,
+		`sortJiraBy`,
+		`sortCollabBy`,
+		`table-fixed`,
 		`PRJ-10`,
+		`Retail`,
 		`Toutes mes équipes`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected rendered template to contain %q", want)
 		}
+	}
+}
+
+func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
+	d := newExtraTestDB(t)
+	h := &ProjectsHandler{DB: d}
+	uid, tok := createActivityTestUser(t, d, "handlerdomaincc@test.com")
+	tid, _ := d.CreateTeamWithDetails("DomainCC Team", "DCC", true, false)
+	if err := d.AddTeamMember(tid, uid); err != nil {
+		t.Fatal(err)
+	}
+	statusID, _ := d.CreateStatus(models.Status{Name: "Billable", Color: "#22c55e", Billable: true, SortOrder: 1})
+	if err := d.SetPresences(uid, []string{"2026-05-04"}, statusID, "full"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. SetDayActivities stores jira_domain_cc for jira and clears it for other
+	body := map[string]interface{}{
+		"date": "2026-05-04",
+		"activities": []map[string]interface{}{
+			{"activity_type": models.ActivityTypeJira, "jira_key": "DCC-1", "jira_title": "Story", "jira_domain_cc": "Retail", "percentage": 50.0},
+			{"activity_type": models.ActivityTypeOther, "jira_domain_cc": "ShouldClear", "comment": "Ops", "percentage": 50.0},
+		},
+	}
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/api/project-activities/day", bytes.NewReader(b))
+	req.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	w := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.SetDayActivities)).ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("SetDayActivities returned %d: %s", w.Code, w.Body.String())
+	}
+
+	acts, err := d.ListUserActivitiesForMonth(uid, 2026, 5)
+	if err != nil || len(acts) != 2 {
+		t.Fatalf("expected 2 activities, got %d err=%v", len(acts), err)
+	}
+	if acts[0].JiraDomainCC != "Retail" || acts[1].JiraDomainCC != "" {
+		t.Errorf("unexpected JiraDomainCC values: %q, %q", acts[0].JiraDomainCC, acts[1].JiraDomainCC)
+	}
+
+	// 2. UpdateProjectActivity updates jira_domain_cc
+	updBody := map[string]interface{}{
+		"activity_type":  models.ActivityTypeJira,
+		"jira_key":       "DCC-1",
+		"jira_title":     "Story",
+		"jira_domain_cc": "Supply Chain",
+		"percentage":     50.0,
+	}
+	ub, _ := json.Marshal(updBody)
+	uReq := httptest.NewRequest(http.MethodPut, "/api/project-activities/"+strconvI64(acts[0].ID), bytes.NewReader(ub))
+	uReq.SetPathValue("id", strconvI64(acts[0].ID))
+	uReq.AddCookie(&http.Cookie{Name: "session", Value: tok})
+	uW := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.UpdateProjectActivity)).ServeHTTP(uW, uReq)
+	if uW.Code != http.StatusOK {
+		t.Fatalf("UpdateProjectActivity returned %d: %s", uW.Code, uW.Body.String())
+	}
+
+	updated, err := d.GetProjectActivity(acts[0].ID)
+	if err != nil || updated.JiraDomainCC != "Supply Chain" {
+		t.Errorf("expected updated JiraDomainCC Supply Chain, got %+v err=%v", updated, err)
+	}
+}
+
+func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
+	d := newExtraTestDB(t)
+	var calls int
+	var gotRawQuery string
+	jiraSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotRawQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{
+			"issues": [
+				{
+					"key": "INT-2780",
+					"fields": {
+						"summary": "US_SUP_I_5838 Send PO confirmation from INFOR to SAP",
+						"customfield_12304": {
+							"self": "https://api.atlassian.com/ex/jira/cloud/rest/api/3/customFieldOption/17550",
+							"value": "SET - SUPPLY UPSTREAM",
+							"id": "17550"
+						}
+					}
+				},
+				{
+					"key": "INT-2781",
+					"fields": {
+						"summary": "No domain ticket",
+						"customfield_12304": null
+					}
+				}
+			],
+			"isLast": true
+		}`)) //nolint:errcheck
+	}))
+	defer jiraSrv.Close()
+
+	var captured map[string]interface{}
+	h := &ProjectsHandler{
+		DB: d,
+		Config: &config.Config{
+			JiraEnabled: true,
+			JiraBaseURL: jiraSrv.URL,
+			JiraCloudID: "5e3ef691-2b17-4839-896e-6d003ace88f1",
+			JiraToken:   "scoped-tok",
+		},
+		Render: func(w http.ResponseWriter, r *http.Request, page string, data interface{}) {
+			captured = data.(map[string]interface{})
+		},
+	}
+
+	tid, _ := d.CreateTeamWithDetails("Supply Team", "INT", true, false)
+	uid, _ := d.CreateLocalUser("supply@test.com", "Alice Supply", "password1")
+	if err := d.AddTeamMember(tid, uid); err != nil {
+		t.Fatal(err)
+	}
+	id1, err := d.CreateProjectActivity(uid, "2026-05-04", models.ActivityTypeJira, "INT-2780", "Old summary", "dev", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.CreateProjectActivity(uid, "2026-05-05", models.ActivityTypeJira, "INT-2781", "No domain ticket", "dev", 40); err != nil {
+		t.Fatal(err)
+	}
+
+	// First request backfills INT-2780 from Jira and persists it to DB
+	req1 := createAdminReq(t, d, http.MethodGet, "/admin/projects-report?view=activities&team="+strconvI64(tid)+"&year=2026&month=5", nil)
+	w1 := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportPage)).ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w1.Code)
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 Jira backfill call, got %d", calls)
+	}
+	if !strings.Contains(gotRawQuery, "fields=summary,customfield_12304") {
+		t.Errorf("expected literal comma in fields query, got %q", gotRawQuery)
+	}
+	acts := captured["Activities"].([]models.ProjectActivity)
+	if len(acts) != 2 || acts[0].JiraDomainCC != "SET - SUPPLY UPSTREAM" || acts[1].JiraDomainCC != "" {
+		t.Errorf("unexpected enriched activities: %+v", acts)
+	}
+	persisted, err := d.GetProjectActivity(id1)
+	if err != nil || persisted.JiraDomainCC != "SET - SUPPLY UPSTREAM" {
+		t.Errorf("expected persisted JiraDomainCC 'SET - SUPPLY UPSTREAM', got %+v err=%v", persisted, err)
+	}
+
+	// Second request hits DB for INT-2780 and negative cache for INT-2781 (no extra Jira calls)
+	req2 := createAdminReq(t, d, http.MethodGet, "/admin/projects-report?view=activities&team="+strconvI64(tid)+"&year=2026&month=5", nil)
+	w2 := httptest.NewRecorder()
+	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportPage)).ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on second call, got %d", w2.Code)
+	}
+	if calls != 1 {
+		t.Errorf("expected 0 extra Jira calls on second load, got total %d", calls)
 	}
 }

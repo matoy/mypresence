@@ -142,7 +142,7 @@ WHERE p.user_id = ? AND p.date = ? AND s.billable = ?`, userID, date, true)
 // between startDate and endDate (inclusive), ordered by date then creation order.
 func (d *DB) ListUserActivitiesForRange(userID int64, startDate, endDate string) ([]models.ProjectActivity, error) {
 	rows, err := d.projects.Query(`
-SELECT id, user_id, date, activity_type, jira_key, jira_title, comment, percentage, created_at, updated_at
+SELECT id, user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage, created_at, updated_at
 FROM project_activities
 WHERE user_id = ? AND date >= ? AND date <= ?
 ORDER BY date, id`, userID, startDate, endDate)
@@ -172,7 +172,7 @@ func (d *DB) GetActivitiesForUsersMonth(userIDs []int64, year, month int) ([]mod
 	err := forEachInt64Chunk(uniqueIDs, idBatchSize, func(_ []int64, placeholders string, args []interface{}) error {
 		args = append(args, datePrefix)
 		rows, err := d.projects.Query(
-			`SELECT id, user_id, date, activity_type, jira_key, jira_title, comment, percentage, created_at, updated_at
+			`SELECT id, user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage, created_at, updated_at
              FROM project_activities
              WHERE user_id IN (`+placeholders+`) AND date LIKE ?
              ORDER BY user_id, date, id`, args...)
@@ -215,7 +215,7 @@ func (d *DB) GetActivitiesForUsersRange(userIDs []int64, startDate, endDate stri
 	err := forEachInt64Chunk(uniqueIDs, idBatchSize, func(_ []int64, placeholders string, args []interface{}) error {
 		args = append(args, startDate, endDate)
 		rows, err := d.projects.Query(
-			`SELECT id, user_id, date, activity_type, jira_key, jira_title, comment, percentage, created_at, updated_at
+			`SELECT id, user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage, created_at, updated_at
              FROM project_activities
              WHERE user_id IN (`+placeholders+`) AND date >= ? AND date <= ?
              ORDER BY user_id, date, id`, args...)
@@ -243,7 +243,7 @@ func scanProjectActivities(rows *sql.Rows) ([]models.ProjectActivity, error) {
 	for rows.Next() {
 		var a models.ProjectActivity
 		var createdAt, updatedAt string
-		if err := rows.Scan(&a.ID, &a.UserID, &a.Date, &a.ActivityType, &a.JiraKey, &a.JiraTitle, &a.Comment, &a.Percentage, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.UserID, &a.Date, &a.ActivityType, &a.JiraKey, &a.JiraTitle, &a.JiraDomainCC, &a.Comment, &a.Percentage, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
 		a.CreatedAt, _ = time.Parse("2006-01-02T15:04:05Z", createdAt)
@@ -258,9 +258,9 @@ func (d *DB) GetProjectActivity(id int64) (models.ProjectActivity, error) {
 	var a models.ProjectActivity
 	var createdAt, updatedAt string
 	err := d.projects.QueryRow(`
-SELECT id, user_id, date, activity_type, jira_key, jira_title, comment, percentage, created_at, updated_at
+SELECT id, user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage, created_at, updated_at
 FROM project_activities WHERE id = ?`, id).Scan(
-		&a.ID, &a.UserID, &a.Date, &a.ActivityType, &a.JiraKey, &a.JiraTitle, &a.Comment, &a.Percentage, &createdAt, &updatedAt)
+		&a.ID, &a.UserID, &a.Date, &a.ActivityType, &a.JiraKey, &a.JiraTitle, &a.JiraDomainCC, &a.Comment, &a.Percentage, &createdAt, &updatedAt)
 	if err != nil {
 		return a, err
 	}
@@ -282,16 +282,26 @@ WHERE user_id = ? AND date = ? AND id != ?`, userID, date, excludeID).Scan(&tota
 
 // CreateProjectActivity inserts a new activity entry and returns its ID.
 func (d *DB) CreateProjectActivity(userID int64, date, activityType, jiraKey, jiraTitle, comment string, percentage float64) (int64, error) {
+	return d.CreateProjectActivityWithDomainCC(userID, date, activityType, jiraKey, jiraTitle, "", comment, percentage)
+}
+
+// CreateProjectActivityWithDomainCC inserts a new activity entry with jira_domain_cc and returns its ID.
+func (d *DB) CreateProjectActivityWithDomainCC(userID int64, date, activityType, jiraKey, jiraTitle, jiraDomainCC, comment string, percentage float64) (int64, error) {
 	return d.projects.InsertGetID(`
-INSERT INTO project_activities (user_id, date, activity_type, jira_key, jira_title, comment, percentage)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, date, activityType, jiraKey, jiraTitle, comment, percentage)
+INSERT INTO project_activities (user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, userID, date, activityType, jiraKey, jiraTitle, jiraDomainCC, comment, percentage)
 }
 
 // UpdateProjectActivity updates an existing activity entry's fields.
 func (d *DB) UpdateProjectActivity(id int64, activityType, jiraKey, jiraTitle, comment string, percentage float64) error {
+	return d.UpdateProjectActivityWithDomainCC(id, activityType, jiraKey, jiraTitle, "", comment, percentage)
+}
+
+// UpdateProjectActivityWithDomainCC updates an existing activity entry's fields including jira_domain_cc.
+func (d *DB) UpdateProjectActivityWithDomainCC(id int64, activityType, jiraKey, jiraTitle, jiraDomainCC, comment string, percentage float64) error {
 	_, err := d.projects.Exec(d.dialect.rebind(`
-UPDATE project_activities SET activity_type=?, jira_key=?, jira_title=?, comment=?, percentage=?, updated_at=`+d.dialect.now()+`
-WHERE id=?`), activityType, jiraKey, jiraTitle, comment, percentage, id)
+UPDATE project_activities SET activity_type=?, jira_key=?, jira_title=?, jira_domain_cc=?, comment=?, percentage=?, updated_at=`+d.dialect.now()+`
+WHERE id=?`), activityType, jiraKey, jiraTitle, jiraDomainCC, comment, percentage, id)
 	return err
 }
 
@@ -310,8 +320,8 @@ func (d *DB) SetUserDayActivities(userID int64, date string, activities []models
 	var created []models.ProjectActivity
 	for _, a := range activities {
 		id, err := d.projects.InsertGetID(`
-INSERT INTO project_activities (user_id, date, activity_type, jira_key, jira_title, comment, percentage)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, date, a.ActivityType, a.JiraKey, a.JiraTitle, a.Comment, a.Percentage)
+INSERT INTO project_activities (user_id, date, activity_type, jira_key, jira_title, jira_domain_cc, comment, percentage)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, userID, date, a.ActivityType, a.JiraKey, a.JiraTitle, a.JiraDomainCC, a.Comment, a.Percentage)
 		if err != nil {
 			return nil, err
 		}
@@ -321,4 +331,22 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, date, a.ActivityType, a.JiraKey, a.JiraTi
 		created = append(created, a)
 	}
 	return created, nil
+}
+
+// BackfillJiraDomainCC sets jira_domain_cc for existing project_activities rows
+// whose jira_domain_cc is currently empty, leaving already-populated rows untouched.
+func (d *DB) BackfillJiraDomainCC(byKey map[string]string) error {
+	if len(byKey) == 0 {
+		return nil
+	}
+	stmt := d.dialect.rebind(`UPDATE project_activities SET jira_domain_cc = ? WHERE jira_key = ? AND jira_domain_cc = ''`)
+	for jiraKey, domainCC := range byKey {
+		if jiraKey == "" || domainCC == "" {
+			continue
+		}
+		if _, err := d.projects.Exec(stmt, domainCC, jiraKey); err != nil {
+			return err
+		}
+	}
+	return nil
 }
