@@ -3,8 +3,12 @@ package models
 import (
 	"fmt"
 	"html/template"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Valid roles
@@ -892,28 +896,74 @@ type CalendarSyncEvent struct {
 	SyncedAt    time.Time `json:"synced_at"`
 }
 
-// FormatDisplayName prefixes "First Last" with a 3-letter trigram
-// (1st rune of first name + first 2 runes of last name), e.g.
-// "Jonathan BECKER" -> "JBE - Jonathan BECKER".
+var displayNameBracketRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
+
+func cleanNameForTrigram(s string) string {
+	cleaned := displayNameBracketRe.ReplaceAllString(s, " ")
+	if idx := strings.Index(cleaned, " - "); idx >= 0 {
+		cleaned = cleaned[:idx]
+	}
+	return strings.TrimSpace(cleaned)
+}
+
+func trigramLetters(token string) []rune {
+	decomposed := norm.NFD.String(token)
+	var letters []rune
+	for _, r := range decomposed {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		switch r {
+		case 'œ', 'Œ':
+			letters = append(letters, 'O', 'E')
+			continue
+		case 'æ', 'Æ':
+			letters = append(letters, 'A', 'E')
+			continue
+		case 'ß':
+			letters = append(letters, 'S', 'S')
+			continue
+		case 'ø', 'Ø':
+			letters = append(letters, 'O')
+			continue
+		case 'ł', 'Ł':
+			letters = append(letters, 'L')
+			continue
+		case 'đ', 'Đ':
+			letters = append(letters, 'D')
+			continue
+		}
+		if unicode.IsLetter(r) {
+			letters = append(letters, unicode.ToUpper(r))
+		}
+	}
+	return letters
+}
+
+// FormatDisplayName prefixes "First Last" with an ASCII-folded 3-letter trigram
+// (1st letter of first word + first 2 letters of last cleaned word), e.g.
+// "Jonathan BECKER" -> "JBE - Jonathan BECKER",
+// "Bertrand PERRIN (EXTERNE)" -> "BPE - Bertrand PERRIN (EXTERNE)".
 // Single-word names are returned trimmed without a prefix.
 func FormatDisplayName(fullName string) string {
 	trimmed := strings.TrimSpace(fullName)
-	parts := strings.Fields(trimmed)
-	if len(parts) < 2 {
+	rawTokens := strings.Fields(cleanNameForTrigram(trimmed))
+	letterTokens := make([][]rune, 0, len(rawTokens))
+	for _, tok := range rawTokens {
+		if letters := trigramLetters(tok); len(letters) > 0 {
+			letterTokens = append(letterTokens, letters)
+		}
+	}
+	if len(letterTokens) < 2 {
 		return trimmed
 	}
-	first := []rune(parts[0])
-	last := []rune(parts[len(parts)-1])
+	first := letterTokens[0]
+	last := letterTokens[len(letterTokens)-1]
 	prefix := make([]rune, 0, 3)
-	if len(first) > 0 {
-		prefix = append(prefix, first[0])
-	}
+	prefix = append(prefix, first[0])
 	for i := 0; i < 2 && i < len(last); i++ {
 		prefix = append(prefix, last[i])
 	}
-	if len(prefix) == 0 {
-		return trimmed
-	}
-	return strings.ToUpper(string(prefix)) + " - " + trimmed
+	return string(prefix) + " - " + trimmed
 }
 

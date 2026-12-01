@@ -44,6 +44,32 @@ function darkModeToggle() {
 // ============================================================
 // Calendar Component (Alpine.js)
 // ============================================================
+const _displayNameBracketRe = new RegExp('\\([^)]*\\)|\\[[^\\]]*\\]', 'g');
+
+function formatDisplayNameJS(rawName) {
+    const trimmed = (rawName || '').trim();
+    if (!trimmed) return '';
+    let cleaned = trimmed.replace(_displayNameBracketRe, ' ');
+    const dashIdx = cleaned.indexOf(' - ');
+    if (dashIdx >= 0) cleaned = cleaned.slice(0, dashIdx);
+    const toLetters = (tok) => tok
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[œŒ]/g, 'OE')
+        .replace(/[æÆ]/g, 'AE')
+        .replace(/ß/g, 'SS')
+        .replace(/[øØ]/g, 'O')
+        .replace(/[łŁ]/g, 'L')
+        .replace(/[đĐ]/g, 'D')
+        .replace(/[^\p{L}]/gu, '')
+        .toUpperCase();
+    const tokens = cleaned.trim().split(/\s+/).map(toLetters).filter(Boolean);
+    if (tokens.length < 2) return trimmed;
+    const first = Array.from(tokens[0])[0] || '';
+    const last = Array.from(tokens[tokens.length - 1]).slice(0, 2).join('');
+    return `${first}${last} - ${trimmed}`;
+}
+
 function calendarApp(statuses, currentUserId, isAdmin, presences, reservationDetails) {
     return {
         statuses: statuses || [],
@@ -623,13 +649,7 @@ function teamCalendarApp(statuses, currentUserId, canEdit, allPresences, members
             if (this.filterName) {
                 const query = this.filterName.toLowerCase().trim();
                 const rawName = (m.name || '').trim();
-                const parts = rawName ? rawName.split(/\s+/) : [];
-                let display = rawName;
-                if (parts.length >= 2) {
-                    const first = Array.from(parts[0])[0] || '';
-                    const last = Array.from(parts[parts.length - 1]).slice(0, 2).join('');
-                    display = `${(first + last).toUpperCase()} - ${rawName}`;
-                }
+                const display = formatDisplayNameJS(rawName);
                 if (!rawName.toLowerCase().includes(query) && !display.toLowerCase().includes(query)) {
                     return false;
                 }
