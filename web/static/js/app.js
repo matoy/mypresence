@@ -2590,4 +2590,589 @@ function activitiesReportApp() {
     };
 }
 
+// ============================================================
+// Projects Classic Summary Synthetic Report (Alpine.js)
+// ============================================================
+function projectsSummaryReportApp() {
+    return {
+        rawRows: [],
+        monthKeys: [],
+        currentMonth: '',
+        today: '',
+
+        filterUser: '',
+        kpiFilter: '',
+        projSortCol: 'totalToDateDays',
+        projSortDir: 'desc',
+        collabSortCol: 'totalToDateDays',
+        collabSortDir: 'desc',
+        expandedProjects: {},
+
+        init() {
+            const el = document.getElementById('projects-report-data');
+            if (el) {
+                try {
+                    const data = JSON.parse(el.textContent || '{}');
+                    this.rawRows = Array.isArray(data.rows) ? data.rows : [];
+                    this.monthKeys = Array.isArray(data.monthKeys) ? data.monthKeys : [];
+                    this.currentMonth = data.currentMonth || '';
+                    this.today = data.today || '';
+                } catch (e) {
+                    console.error('Failed to parse projects report data:', e);
+                }
+            }
+            const params = new URLSearchParams(window.location.search);
+            this.filterUser = params.get('user') || '';
+            window._exportProjectsSummaryReport = () => this.exportExcel();
+        },
+
+        get hasClientFilters() {
+            return !!(this.filterUser.trim() || this.kpiFilter);
+        },
+
+        syncUserFilterToURL() {
+            const url = new URL(window.location.href);
+            const v = this.filterUser.trim();
+            if (v) {
+                url.searchParams.set('user', v);
+            } else {
+                url.searchParams.delete('user');
+            }
+            window.history.replaceState(null, '', url.toString());
+        },
+
+        compareText(a, b, dir) {
+            const sa = (a || '').trim();
+            const sb = (b || '').trim();
+            if (!sa && !sb) return 0;
+            if (!sa) return 1;
+            if (!sb) return -1;
+            return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' }) * (dir === 'asc' ? 1 : -1);
+        },
+
+        compareNum(a, b, dir) {
+            const diff = (Number(a) || 0) - (Number(b) || 0);
+            return dir === 'asc' ? diff : -diff;
+        },
+
+        sortTable(prefix, col, textCols) {
+            const colKey = prefix + 'SortCol';
+            const dirKey = prefix + 'SortDir';
+            if (this[colKey] === col) {
+                this[dirKey] = this[dirKey] === 'asc' ? 'desc' : 'asc';
+            } else {
+                this[colKey] = col;
+                this[dirKey] = textCols.includes(col) ? 'asc' : 'desc';
+            }
+        },
+
+        sortProjBy(col) {
+            this.sortTable('proj', col, ['code', 'name', 'teamName', 'endDate']);
+        },
+
+        sortCollabBy(col) {
+            this.sortTable('collab', col, ['displayName']);
+        },
+
+        ariaSort(activeCol, activeDir, col) {
+            if (activeCol !== col) return 'none';
+            return activeDir === 'asc' ? 'ascending' : 'descending';
+        },
+
+        get userFilteredProjects() {
+            const uq = this.filterUser.trim().toLowerCase();
+            const out = [];
+            for (const p of this.rawRows) {
+                const isDelayed = !!(p.initial_end_date && p.end_date && p.end_date > p.initial_end_date);
+                const isOverdue = !!(p.active && p.end_date && this.today && p.end_date < this.today);
+                const hasAlert = isDelayed || isOverdue;
+
+                let userRows = Array.isArray(p.user_rows) ? p.user_rows : [];
+                let monthTotals = {};
+                let periodDays = 0;
+                let totalPastDays = 0;
+                let totalToDateDays = 0;
+                let totalDays = 0;
+
+                if (uq) {
+                    userRows = userRows.filter((u) => {
+                        const raw = (u.user_name || '').toLowerCase();
+                        const disp = (u.display_name || '').toLowerCase();
+                        return raw.includes(uq) || disp.includes(uq);
+                    });
+                    if (userRows.length === 0) continue;
+                    for (const mk of this.monthKeys) {
+                        monthTotals[mk] = 0;
+                    }
+                    for (const u of userRows) {
+                        const md = u.monthly_days || {};
+                        for (const mk of this.monthKeys) {
+                            const val = Number(md[mk]) || 0;
+                            monthTotals[mk] += val;
+                            periodDays += val;
+                        }
+                        totalPastDays += Number(u.total_past_days) || 0;
+                        totalToDateDays += Number(u.total_todate_days) || 0;
+                        totalDays += Number(u.total_days) || 0;
+                    }
+                } else {
+                    const mt = p.month_totals || {};
+                    for (const mk of this.monthKeys) {
+                        const val = Number(mt[mk]) || 0;
+                        monthTotals[mk] = val;
+                        periodDays += val;
+                    }
+                    totalPastDays = Number(p.total_past_days) || 0;
+                    totalToDateDays = Number(p.total_todate_days) || 0;
+                    totalDays = Number(p.total_days) || 0;
+                }
+
+                out.push({
+                    id: p.id,
+                    code: p.code || '',
+                    name: p.name || '',
+                    teamName: p.team_name || '',
+                    active: !!p.active,
+                    miniProject: !!p.mini_project,
+                    startDate: p.start_date || '',
+                    endDate: p.end_date || '',
+                    initialEndDate: p.initial_end_date || '',
+                    isDelayed,
+                    isOverdue,
+                    hasAlert,
+                    monthTotals,
+                    periodDays,
+                    totalPastDays,
+                    totalToDateDays,
+                    totalDays,
+                    share: 0,
+                    userRows
+                });
+            }
+            return out;
+        },
+
+        get filteredProjects() {
+            let list = this.userFilteredProjects;
+            if (this.kpiFilter === 'mini') {
+                list = list.filter((p) => p.miniProject);
+            } else if (this.kpiFilter === 'standard') {
+                list = list.filter((p) => !p.miniProject);
+            } else if (this.kpiFilter === 'alerts') {
+                list = list.filter((p) => p.hasAlert);
+            }
+            const totalToDate = list.reduce((acc, p) => acc + p.totalToDateDays, 0);
+            const totalAll = list.reduce((acc, p) => acc + p.totalDays, 0);
+            const denom = totalToDate > 0 ? totalToDate : totalAll;
+            return list.map((p) => ({
+                ...p,
+                share: denom > 0 ? ((totalToDate > 0 ? p.totalToDateDays : p.totalDays) / denom) * 100 : 0
+            }));
+        },
+
+        get kpi() {
+            const list = this.filteredProjects;
+            let activeCount = 0;
+            let miniCount = 0;
+            let standardCount = 0;
+            let alertsCount = 0;
+            let delayedCount = 0;
+            let overdueCount = 0;
+            let periodDays = 0;
+            let pastDays = 0;
+            let toDateDays = 0;
+            let allDays = 0;
+            let miniToDateDays = 0;
+            let standardToDateDays = 0;
+            const userIDs = new Set();
+
+            for (const p of list) {
+                if (p.active) activeCount += 1;
+                if (p.miniProject) {
+                    miniCount += 1;
+                    miniToDateDays += p.totalToDateDays;
+                } else {
+                    standardCount += 1;
+                    standardToDateDays += p.totalToDateDays;
+                }
+                if (p.isDelayed) delayedCount += 1;
+                if (p.isOverdue) overdueCount += 1;
+                if (p.hasAlert) alertsCount += 1;
+                periodDays += p.periodDays;
+                pastDays += p.totalPastDays;
+                toDateDays += p.totalToDateDays;
+                allDays += p.totalDays;
+                for (const u of p.userRows) {
+                    if (u.user_id) userIDs.add(u.user_id);
+                    else if (u.user_name) userIDs.add(u.user_name);
+                }
+            }
+
+            return {
+                projectsCount: list.length,
+                activeCount,
+                miniCount,
+                standardCount,
+                alertsCount,
+                delayedCount,
+                overdueCount,
+                activeCollaborators: userIDs.size,
+                periodDays,
+                pastDays,
+                toDateDays,
+                allDays,
+                miniToDateDays,
+                standardToDateDays,
+                miniShare: toDateDays > 0 ? (miniToDateDays / toDateDays) * 100 : 0,
+                standardShare: toDateDays > 0 ? (standardToDateDays / toDateDays) * 100 : 0
+            };
+        },
+
+        get topProjectsBar() {
+            const list = this.filteredProjects.slice().sort((a, b) => (b.totalToDateDays - a.totalToDateDays) || (b.totalDays - a.totalDays));
+            const colors = ['bg-blue-500', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-indigo-500'];
+            const totalToDate = list.reduce((acc, p) => acc + p.totalToDateDays, 0);
+            const useAll = totalToDate <= 0;
+            const denom = useAll ? list.reduce((acc, p) => acc + p.totalDays, 0) : totalToDate;
+            if (denom <= 0) return [];
+
+            const segments = [];
+            let otherDays = 0;
+            list.forEach((p, idx) => {
+                const val = useAll ? p.totalDays : p.totalToDateDays;
+                if (val <= 0) return;
+                if (segments.length < 5) {
+                    segments.push({
+                        key: String(p.id),
+                        label: p.code ? `${p.code} · ${p.name}` : p.name,
+                        days: val,
+                        pct: (val / denom) * 100,
+                        colorClass: colors[idx % colors.length]
+                    });
+                } else {
+                    otherDays += val;
+                }
+            });
+            if (otherDays > 0) {
+                const otherLabel = (typeof _t !== 'undefined' && _t['projects.report.other_projects']) || 'Other projects';
+                segments.push({
+                    key: 'other',
+                    label: otherLabel,
+                    days: otherDays,
+                    pct: (otherDays / denom) * 100,
+                    colorClass: 'bg-gray-400'
+                });
+            }
+            return segments;
+        },
+
+        get sortedProjects() {
+            const list = this.filteredProjects.slice();
+            const col = this.projSortCol;
+            const dir = this.projSortDir;
+            const textCols = ['code', 'name', 'teamName', 'endDate'];
+            return list.sort((a, b) => {
+                let cmp = 0;
+                if (textCols.includes(col)) {
+                    cmp = this.compareText(a[col], b[col], dir);
+                } else if (col.startsWith('m:')) {
+                    const mk = col.slice(2);
+                    cmp = this.compareNum(a.monthTotals[mk], b.monthTotals[mk], dir);
+                } else {
+                    cmp = this.compareNum(a[col], b[col], dir);
+                }
+                if (cmp !== 0) return cmp;
+                return (b.totalToDateDays - a.totalToDateDays) || this.compareText(a.name, b.name, 'asc');
+            });
+        },
+
+        get grandTotals() {
+            const list = this.filteredProjects;
+            const monthTotals = {};
+            for (const mk of this.monthKeys) {
+                monthTotals[mk] = 0;
+            }
+            let periodDays = 0;
+            let totalPastDays = 0;
+            let totalToDateDays = 0;
+            let totalDays = 0;
+            for (const p of list) {
+                for (const mk of this.monthKeys) {
+                    monthTotals[mk] += p.monthTotals[mk] || 0;
+                }
+                periodDays += p.periodDays;
+                totalPastDays += p.totalPastDays;
+                totalToDateDays += p.totalToDateDays;
+                totalDays += p.totalDays;
+            }
+            return {
+                monthTotals,
+                periodDays,
+                totalPastDays,
+                totalToDateDays,
+                totalDays,
+                share: (totalToDateDays > 0 || totalDays > 0) ? 100 : 0
+            };
+        },
+
+        get collaborators() {
+            const list = this.filteredProjects;
+            const map = new Map();
+            let grandToDate = 0;
+            let grandAll = 0;
+
+            for (const p of list) {
+                for (const u of p.userRows) {
+                    const key = u.user_id || u.user_name || 'unknown';
+                    let item = map.get(key);
+                    if (!item) {
+                        const monthlyDays = {};
+                        for (const mk of this.monthKeys) monthlyDays[mk] = 0;
+                        item = {
+                            userId: u.user_id || 0,
+                            userName: u.user_name || '',
+                            displayName: u.display_name || u.user_name || '',
+                            projectsCount: 0,
+                            monthlyDays,
+                            periodDays: 0,
+                            totalPastDays: 0,
+                            totalToDateDays: 0,
+                            totalDays: 0,
+                            share: 0
+                        };
+                        map.set(key, item);
+                    }
+                    item.projectsCount += 1;
+                    const md = u.monthly_days || {};
+                    for (const mk of this.monthKeys) {
+                        const val = Number(md[mk]) || 0;
+                        item.monthlyDays[mk] += val;
+                        item.periodDays += val;
+                    }
+                    const past = Number(u.total_past_days) || 0;
+                    const toDate = Number(u.total_todate_days) || 0;
+                    const tot = Number(u.total_days) || 0;
+                    item.totalPastDays += past;
+                    item.totalToDateDays += toDate;
+                    item.totalDays += tot;
+                    grandToDate += toDate;
+                    grandAll += tot;
+                }
+            }
+
+            const denom = grandToDate > 0 ? grandToDate : grandAll;
+            const res = Array.from(map.values()).map((c) => ({
+                ...c,
+                share: denom > 0 ? ((grandToDate > 0 ? c.totalToDateDays : c.totalDays) / denom) * 100 : 0
+            }));
+
+            const col = this.collabSortCol;
+            const dir = this.collabSortDir;
+            return res.sort((a, b) => {
+                let cmp = 0;
+                if (col === 'displayName') {
+                    cmp = this.compareText(a.displayName, b.displayName, dir);
+                } else if (col.startsWith('m:')) {
+                    const mk = col.slice(2);
+                    cmp = this.compareNum(a.monthlyDays[mk], b.monthlyDays[mk], dir);
+                } else {
+                    cmp = this.compareNum(a[col], b[col], dir);
+                }
+                if (cmp !== 0) return cmp;
+                return (b.totalToDateDays - a.totalToDateDays) || this.compareText(a.displayName, b.displayName, 'asc');
+            });
+        },
+
+        toggleKpiFilter(kind) {
+            this.kpiFilter = this.kpiFilter === kind ? '' : kind;
+        },
+
+        toggleUserFilter(name) {
+            const target = (name || '').trim();
+            if (this.filterUser.trim().toLowerCase() === target.toLowerCase()) {
+                this.filterUser = '';
+            } else {
+                this.filterUser = target;
+            }
+            this.syncUserFilterToURL();
+        },
+
+        resetClientFilters() {
+            this.filterUser = '';
+            this.kpiFilter = '';
+            this.syncUserFilterToURL();
+        },
+
+        toggleProjectExpand(id) {
+            this.expandedProjects[id] = !this.expandedProjects[id];
+        },
+
+        get isAnyProjectExpanded() {
+            return this.filteredProjects.some((p) => !!this.expandedProjects[p.id]);
+        },
+
+        expandAllProjects() {
+            const next = {};
+            for (const p of this.filteredProjects) {
+                next[p.id] = true;
+            }
+            this.expandedProjects = next;
+        },
+
+        collapseAllProjects() {
+            this.expandedProjects = {};
+        },
+
+        roundNum(v, decimals) {
+            const factor = Math.pow(10, decimals);
+            return Math.round((Number(v) || 0) * factor) / factor;
+        },
+
+        fmtNum(v) {
+            return String(this.roundNum(v, 2));
+        },
+
+        formatDays(d) {
+            const unit = (typeof _t !== 'undefined' && _t['projects.report.unit_days']) || 'd';
+            return this.roundNum(d, 2) + ' ' + unit;
+        },
+
+        formatPct(p) {
+            return this.roundNum(p, 1) + '%';
+        },
+
+        exportExcel() {
+            if (typeof XLSX === 'undefined') {
+                alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
+                return;
+            }
+            const t = (key, fallback) => (typeof _t !== 'undefined' && _t[key]) ? _t[key] : fallback;
+            const wb = XLSX.utils.book_new();
+
+            // Sheet 1: Projects Summary
+            const sheetProj = [
+                [
+                    t('projects.report.code_col', 'Code'),
+                    t('projects.report.project_col', 'Project'),
+                    t('admin.projects.team', 'Team'),
+                    t('projects.report.filter_status', 'Status'),
+                    t('admin.projects.mini_project', 'Mini project'),
+                    t('projects.report.date_from', 'From'),
+                    t('projects.report.date_to', 'To'),
+                    t('projects.report.initial_end_prefix', 'Init.'),
+                    t('projects.report.schedule_alerts', 'Schedule alerts'),
+                    ...this.monthKeys,
+                    t('projects.report.period_total', 'Displayed period'),
+                    t('projects.report.total_past', 'Past'),
+                    t('projects.report.total_todate', 'To date'),
+                    t('projects.report.total_all', 'All incl. future'),
+                    t('projects.report.share_col', 'Share') + ' (%)'
+                ]
+            ];
+            for (const p of this.sortedProjects) {
+                const alerts = [];
+                if (p.isDelayed) alerts.push(t('projects.report.delayed_badge', 'Delayed'));
+                if (p.isOverdue) alerts.push(t('projects.report.overdue_badge', 'Overdue'));
+                sheetProj.push([
+                    p.code,
+                    p.name,
+                    p.teamName,
+                    p.active ? t('projects.report.active', 'Active') : t('projects.report.inactive', 'Inactive'),
+                    p.miniProject ? t('admin.yes', 'Yes') : t('admin.no', 'No'),
+                    p.startDate,
+                    p.endDate,
+                    p.initialEndDate,
+                    alerts.join(', '),
+                    ...this.monthKeys.map((mk) => this.roundNum(p.monthTotals[mk], 2)),
+                    this.roundNum(p.periodDays, 2),
+                    this.roundNum(p.totalPastDays, 2),
+                    this.roundNum(p.totalToDateDays, 2),
+                    this.roundNum(p.totalDays, 2),
+                    this.roundNum(p.share, 1)
+                ]);
+            }
+            const gt = this.grandTotals;
+            sheetProj.push([
+                '',
+                t('projects.report.total', 'Total'),
+                '', '', '', '', '', '', '',
+                ...this.monthKeys.map((mk) => this.roundNum(gt.monthTotals[mk], 2)),
+                this.roundNum(gt.periodDays, 2),
+                this.roundNum(gt.totalPastDays, 2),
+                this.roundNum(gt.totalToDateDays, 2),
+                this.roundNum(gt.totalDays, 2),
+                this.roundNum(gt.share, 1)
+            ]);
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetProj), t('projects.report.sheet_projects_summary', 'Projects Summary').slice(0, 31));
+
+            // Sheet 2: Collaborators Summary
+            const sheetCollab = [
+                [
+                    t('projects.report.user', 'User'),
+                    t('projects.report.projects_col', 'Projects'),
+                    ...this.monthKeys,
+                    t('projects.report.period_total', 'Displayed period'),
+                    t('projects.report.total_past', 'Past'),
+                    t('projects.report.total_todate', 'To date'),
+                    t('projects.report.total_all', 'All incl. future'),
+                    t('projects.report.share_col', 'Share') + ' (%)'
+                ]
+            ];
+            for (const c of this.collaborators) {
+                sheetCollab.push([
+                    c.displayName,
+                    c.projectsCount,
+                    ...this.monthKeys.map((mk) => this.roundNum(c.monthlyDays[mk], 2)),
+                    this.roundNum(c.periodDays, 2),
+                    this.roundNum(c.totalPastDays, 2),
+                    this.roundNum(c.totalToDateDays, 2),
+                    this.roundNum(c.totalDays, 2),
+                    this.roundNum(c.share, 1)
+                ]);
+            }
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetCollab), t('projects.report.sheet_collaborators', 'Collaborators').slice(0, 31));
+
+            // Sheet 3: Monthly Detail (flat per-user rows + total row per project)
+            const sheetDetail = [
+                [
+                    t('projects.report.user', 'User'),
+                    t('projects.report.project_col', 'Project'),
+                    t('projects.report.code_col', 'Code'),
+                    ...this.monthKeys,
+                    t('projects.report.total_past', 'Past'),
+                    t('projects.report.total_todate', 'To date'),
+                    t('projects.report.total_all', 'All incl. future')
+                ]
+            ];
+            for (const p of this.sortedProjects) {
+                for (const u of p.userRows) {
+                    const md = u.monthly_days || {};
+                    sheetDetail.push([
+                        u.display_name || u.user_name || '',
+                        p.name,
+                        p.code,
+                        ...this.monthKeys.map((mk) => this.roundNum(md[mk], 2)),
+                        this.roundNum(u.total_past_days, 2),
+                        this.roundNum(u.total_todate_days, 2),
+                        this.roundNum(u.total_days, 2)
+                    ]);
+                }
+                sheetDetail.push([
+                    t('projects.report.total', 'Total'),
+                    p.name,
+                    p.code,
+                    ...this.monthKeys.map((mk) => this.roundNum(p.monthTotals[mk], 2)),
+                    this.roundNum(p.totalPastDays, 2),
+                    this.roundNum(p.totalToDateDays, 2),
+                    this.roundNum(p.totalDays, 2)
+                ]);
+            }
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetDetail), t('projects.report.sheet_monthly_detail', 'Monthly Detail').slice(0, 31));
+
+            XLSX.writeFile(wb, 'projects_report.xlsx');
+        }
+    };
+}
+
+
 

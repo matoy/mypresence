@@ -872,11 +872,17 @@ TEST_UPGRADE=1 bash scripts/docker-recette.sh
 ### Projects Report
 ![Projects report](docs/screenshots/10-projects-report.png)
 
+### Tasks Report
+![Tasks report](docs/screenshots/10b-tasks-report.png)
+
 ### Sites Report
 ![Sites report](docs/screenshots/11-sites-report.png)
 
 ### Floor Plans
 ![Floor plan with seat reservations](docs/screenshots/08-floorplan.png)
+
+### Lockers
+![Lockers management](docs/screenshots/08c-lockers-admin.png)
 
 ### Domains
 ![Domains management](docs/screenshots/05b-domains.png)

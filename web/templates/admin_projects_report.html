@@ -643,183 +643,462 @@
 
     <script defer src="/static/js/xlsx.full.min.js"></script>
     {{else}}
-    <!-- Filters -->
-    <form method="GET" action="/admin/projects-report"
-          class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-        <div class="flex flex-wrap gap-3 items-end">
-            <div class="flex-1 min-w-[180px]">
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_text"}}</label>
-                <input type="text" name="q" value="{{.FilterText}}" placeholder="{{index $.T "projects.report.filter_text"}}"
-                       oninput="clearTimeout(this._t); this._t = setTimeout(() => this.form.requestSubmit(), 350)"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_status"}}</label>
-                <select name="active" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                    <option value="">{{index $.T "projects.report.all"}}</option>
-                    <option value="1" {{if eq .FilterActive "1"}}selected{{end}}>{{index $.T "projects.report.active"}}</option>
-                    <option value="0" {{if eq .FilterActive "0"}}selected{{end}}>{{index $.T "projects.report.inactive"}}</option>
-                </select>
-            </div>
-            {{if .Teams}}
-            <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.team"}}</label>
-                <select name="team" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                    <option value="">{{index $.T "projects.report.all"}}</option>
-                    {{range .Teams}}
-                    <option value="{{.ID}}" {{if eq .ID $.Data.FilterTeam}}selected{{end}}>{{.Name}}</option>
-                    {{end}}
-                </select>
-            </div>
-            {{end}}
-            <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_from"}}</label>
-                <input type="month" name="date_from" value="{{.FilterDateFrom}}"
-                       onchange="scheduleDateRangeSubmit(this.form)"
-                       class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_to"}}</label>
-                <input type="month" name="date_to" value="{{.FilterDateTo}}"
-                       onchange="scheduleDateRangeSubmit(this.form)"
-                       class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.mini_project"}}</label>
-                <select name="mini" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
-                    <option value="">{{index $.T "admin.all"}}</option>
-                    <option value="1" {{if eq .FilterMini "1"}}selected{{end}}>{{index $.T "admin.yes"}}</option>
-                    <option value="0" {{if eq .FilterMini "0"}}selected{{end}}>{{index $.T "admin.no"}}</option>
-                </select>
-            </div>
-            <a href="/admin/projects-report"
-               class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
-                {{index $.T "admin.reset"}}
-            </a>
-        </div>
-    </form>
+    <script id="projects-report-data" type="application/json">{"rows":{{json .ReportRowsJSON}},"monthKeys":{{json .MonthKeys}},"currentMonth":{{json .CurrentMonth}},"today":{{json .Today}}}</script>
 
-    <!-- Export button -->
-    <div class="flex justify-end mb-6">
-        <button onclick="exportProjectsReport()" class="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm transition">
-            {{index $.T "admin.export"}}
-        </button>
-    </div>
-
-    {{if not .Rows}}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
-        {{index $.T "projects.report.no_data"}}
-    </div>
-    {{else}}
-    {{range $row := .Rows}}
-    <div class="bg-white rounded-xl shadow-md overflow-hidden mb-6">
-        <!-- Project header -->
-        <div class="px-5 py-3 bg-gray-50 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-3">
-                <span class="font-mono text-xs font-semibold text-gray-500 bg-gray-200 px-2 py-0.5 rounded">{{$row.Project.Code}}</span>
-                <span class="font-bold text-gray-900">{{$row.Project.Name}}</span>
-                {{if $row.Project.TeamName}}
-                <span class="text-xs text-gray-400">· {{$row.Project.TeamName}}</span>
+    <div x-data="projectsSummaryReportApp()" id="projects-summary-root">
+        <!-- Server & dynamic collaborator filters -->
+        <form method="GET" action="/admin/projects-report"
+              class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+            <input type="hidden" name="user" :value="filterUser.trim()" :disabled="!filterUser.trim()">
+            <div class="flex flex-wrap gap-3 items-end">
+                <div class="flex-1 min-w-[170px]">
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_text"}}</label>
+                    <input type="text" name="q" value="{{.FilterText}}" placeholder="{{index $.T "projects.report.filter_text"}}"
+                           oninput="clearTimeout(this._t); this._t = setTimeout(() => this.form.requestSubmit(), 350)"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.filter_status"}}</label>
+                    <select name="active" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                        <option value="">{{index $.T "projects.report.all"}}</option>
+                        <option value="1" {{if eq .FilterActive "1"}}selected{{end}}>{{index $.T "projects.report.active"}}</option>
+                        <option value="0" {{if eq .FilterActive "0"}}selected{{end}}>{{index $.T "projects.report.inactive"}}</option>
+                    </select>
+                </div>
+                {{if .Teams}}
+                <div>
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.team"}}</label>
+                    <select name="team" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                        <option value="">{{index $.T "projects.report.all"}}</option>
+                        {{range .Teams}}
+                        <option value="{{.ID}}" {{if eq .ID $.Data.FilterTeam}}selected{{end}}>{{.Name}}</option>
+                        {{end}}
+                    </select>
+                </div>
                 {{end}}
-                {{if $row.Project.Active}}
-                <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.active"}}</span>
-                {{else}}
-                <span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.inactive"}}</span>
-                {{end}}
-                {{if $row.Project.MiniProject}}
-                <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "admin.projects.mini_project"}}</span>
-                {{end}}
+                <div>
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_from"}}</label>
+                    <input type="month" name="date_from" value="{{.FilterDateFrom}}"
+                           onchange="scheduleDateRangeSubmit(this.form)"
+                           class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.date_to"}}</label>
+                    <input type="month" name="date_to" value="{{.FilterDateTo}}"
+                           onchange="scheduleDateRangeSubmit(this.form)"
+                           class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.projects.mini_project"}}</label>
+                    <select name="mini" onchange="this.form.requestSubmit()" class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                        <option value="">{{index $.T "admin.all"}}</option>
+                        <option value="1" {{if eq .FilterMini "1"}}selected{{end}}>{{index $.T "admin.yes"}}</option>
+                        <option value="0" {{if eq .FilterMini "0"}}selected{{end}}>{{index $.T "admin.no"}}</option>
+                    </select>
+                </div>
+                <a href="/admin/projects-report"
+                   class="text-xs px-2.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
+                    {{index $.T "admin.reset"}}
+                </a>
             </div>
-            <div class="text-sm text-gray-500">
-                {{$row.Project.StartDate}} → {{$row.Project.EndDate}}
+        </form>
+
+        <!-- Client collaborator filter + Export toolbar -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
+            <div class="flex flex-wrap gap-3 items-end justify-between">
+                <div class="flex flex-wrap gap-3 items-end flex-1">
+                    <div class="flex-1 min-w-[200px] max-w-sm">
+                        <label for="projects-filter-user" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.user"}}</label>
+                        <input type="text" id="projects-filter-user" x-model="filterUser" @input="syncUserFilterToURL()"
+                               placeholder="{{index $.T "projects.report.filter_user"}}"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    </div>
+                    <div x-show="hasClientFilters" x-cloak>
+                        <button type="button" @click="resetClientFilters()"
+                                class="px-3 py-2 text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition">
+                            {{index $.T "projects.report.reset_filters"}}
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <button type="button" onclick="exportProjectsReport()"
+                            :disabled="filteredProjects.length === 0"
+                            :class="filteredProjects.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50 hover:border-gray-300'"
+                            class="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 shadow-sm transition">
+                        {{index $.T "admin.export"}}
+                    </button>
+                </div>
             </div>
         </div>
 
-        {{if not $row.UserRows}}
-        <div class="px-5 py-4 text-sm text-gray-400">{{index $.T "projects.report.no_entries"}}</div>
+        {{if not .Rows}}
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-400">
+            {{index $.T "projects.report.no_data"}}
+        </div>
         {{else}}
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="text-xs text-gray-500 uppercase tracking-wide">
-                    <tr>
-                        <th class="px-4 py-2 text-left">{{index $.T "projects.report.user"}}</th>
-                        {{range $mk := $.Data.MonthKeys}}
-                        <th class="px-4 py-2 text-right{{if eq $mk $currentMonth}} font-bold text-gray-700{{end}}">{{$mk}}</th>
-                        {{end}}
-                        <th class="px-4 py-2 text-right font-bold text-gray-600" title="{{index $.T "projects.report.total_past_title"}}">{{index $.T "projects.report.total_past"}}</th>
-                        <th class="px-4 py-2 text-right font-bold text-gray-800" title="{{index $.T "projects.report.total_todate_title"}}">{{index $.T "projects.report.total_todate"}}</th>
-                        <th class="px-4 py-2 text-right font-bold text-gray-900" title="{{index $.T "projects.report.total_all_title"}}">{{index $.T "projects.report.total_all"}}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{range $urow := $row.UserRows}}
-                    <tr class="border-t border-gray-100 hover:bg-gray-50">
-                        <td class="px-4 py-2 text-gray-800">{{$urow.User.Name}}</td>
-                        {{range $mk := $.Data.MonthKeys}}
-                        <td class="px-4 py-2 text-right text-gray-600">{{fmtF (index $urow.MonthlyDays $mk)}}</td>
-                        {{end}}
-                        <td class="px-4 py-2 text-right text-gray-600 font-medium">{{fmtF $urow.TotalPastDays}}</td>
-                        <td class="px-4 py-2 text-right text-gray-800 font-semibold">{{fmtF $urow.TotalToDateDays}}</td>
-                        <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF $urow.TotalDays}}</td>
-                    </tr>
-                    {{end}}
-                </tbody>
-                <tfoot class="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-700">
-                    <tr>
-                        <td class="px-4 py-2">{{index $.T "projects.report.total"}}</td>
-                        {{range $mk := $.Data.MonthKeys}}
-                        <td class="px-4 py-2 text-right">{{fmtF (index $row.MonthTotals $mk)}}</td>
-                        {{end}}
-                        <td class="px-4 py-2 text-right text-gray-600 font-bold">{{fmtF $row.TotalPastDays}}</td>
-                        <td class="px-4 py-2 text-right text-gray-800 font-bold">{{fmtF $row.TotalToDateDays}}</td>
-                        <td class="px-4 py-2 text-right text-gray-900 font-bold">{{fmtF $row.TotalDays}}</td>
-                    </tr>
-                </tfoot>
-            </table>
+        <!-- Empty state when client filters match zero projects -->
+        <div x-show="filteredProjects.length === 0" x-cloak
+             class="bg-white rounded-xl shadow-sm border border-gray-100 px-6 py-10 text-center text-gray-500 space-y-3">
+            <p>{{index $.T "projects.report.no_filtered_projects"}}</p>
+            <button type="button" @click="resetClientFilters()"
+                    class="px-3 py-1.5 text-xs font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                {{index $.T "projects.report.reset_filters"}}
+            </button>
+        </div>
+
+        <!-- Synthetic Projects Dashboard -->
+        <div x-show="filteredProjects.length > 0" class="space-y-6">
+            <!-- Block 1: 4 Clickable KPI Cards + Stacked Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="projects-kpi-cards">
+                <!-- Card 1: Projects count -->
+                <button type="button" @click="if (kpiFilter) kpiFilter = ''"
+                        class="text-left bg-white rounded-xl shadow-sm border border-gray-100 p-4 hover:bg-gray-50 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{index $.T "projects.report.projects_count"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-medium">
+                            <span x-text="kpi.activeCount"></span> {{index $.T "projects.report.active"}}
+                        </span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="kpi.projectsCount"></div>
+                    <div class="text-xs text-gray-500 mt-1">
+                        <span x-text="kpi.standardCount"></span> {{index $.T "projects.report.standard_projects"}} · <span x-text="kpi.miniCount"></span> {{index $.T "admin.projects.mini_project"}}
+                    </div>
+                </button>
+
+                <!-- Card 2: Total Workload -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-blue-700">{{index $.T "projects.report.total_todate"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">
+                            <span x-text="kpi.activeCollaborators"></span> {{index $.T "projects.report.collaborators_count"}}
+                        </span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(kpi.toDateDays)"></div>
+                    <div class="text-xs text-gray-500 mt-1">
+                        {{index $.T "projects.report.period_total"}} : <strong x-text="formatDays(kpi.periodDays)"></strong> · {{index $.T "projects.report.total_all"}} : <strong x-text="formatDays(kpi.allDays)"></strong>
+                    </div>
+                </div>
+
+                <!-- Card 3: Standard vs Mini-projects -->
+                <button type="button" @click="toggleKpiFilter('mini')"
+                        title="{{index $.T "projects.report.click_to_filter"}}"
+                        :class="kpiFilter === 'mini' ? 'ring-2 ring-purple-500 border-indigo-300 bg-purple-50' : 'border-gray-100 bg-white hover:bg-gray-50'"
+                        class="text-left rounded-xl shadow-sm border p-4 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide text-purple-700">{{index $.T "admin.projects.mini_project"}}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold" x-text="formatPct(kpi.miniShare)"></span>
+                    </div>
+                    <div class="text-2xl font-bold text-gray-900" x-text="formatDays(kpi.miniToDateDays)"></div>
+                    <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
+                        <span>{{index $.T "projects.report.standard_projects"}} : <strong x-text="formatDays(kpi.standardToDateDays)"></strong></span>
+                        <span x-show="kpiFilter === 'mini'" x-cloak class="text-purple-700 font-semibold">{{index $.T "projects.report.active_filter"}}</span>
+                    </div>
+                </button>
+
+                <!-- Card 4: Schedule Alerts -->
+                <button type="button" @click="toggleKpiFilter('alerts')"
+                        title="{{index $.T "projects.report.click_to_filter"}}"
+                        :class="kpiFilter === 'alerts' ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50' : (kpi.alertsCount > 0 ? 'border-amber-200 bg-white hover:bg-amber-50' : 'border-gray-100 bg-white hover:bg-gray-50')"
+                        class="text-left rounded-xl shadow-sm border p-4 transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-semibold uppercase tracking-wide" :class="kpi.alertsCount > 0 ? 'text-amber-700' : 'text-gray-500'">{{index $.T "projects.report.schedule_alerts"}}</span>
+                        <span x-show="kpi.overdueCount > 0" x-cloak class="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-semibold">
+                            <span x-text="kpi.overdueCount"></span> {{index $.T "projects.report.overdue_badge"}}
+                        </span>
+                    </div>
+                    <div class="text-2xl font-bold" :class="kpi.alertsCount > 0 ? 'text-amber-700' : 'text-gray-900'" x-text="kpi.alertsCount"></div>
+                    <div class="flex items-center justify-between text-xs text-gray-500 mt-1">
+                        <span><span x-text="kpi.delayedCount"></span> {{index $.T "projects.report.delayed_badge"}} · <span x-text="kpi.overdueCount"></span> {{index $.T "projects.report.overdue_badge"}}</span>
+                        <span x-show="kpiFilter === 'alerts'" x-cloak class="text-amber-700 font-semibold">{{index $.T "projects.report.active_filter"}}</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Workload distribution bar across projects -->
+            <div x-show="topProjectsBar.length > 0" class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-sm font-semibold text-gray-800">{{index $.T "projects.report.breakdown_projects_title"}}</h2>
+                    <span class="text-xs text-gray-500" x-text="formatDays(kpi.toDateDays > 0 ? kpi.toDateDays : kpi.allDays)"></span>
+                </div>
+                <div class="w-full h-4 bg-gray-100 rounded-full overflow-hidden flex">
+                    <template x-for="seg in topProjectsBar" :key="seg.key">
+                        <div :style="'width:' + seg.pct + '%'"
+                             :class="seg.colorClass"
+                             :title="seg.label + ' : ' + formatDays(seg.days) + ' (' + formatPct(seg.pct) + ')'"
+                             class="transition-all"></div>
+                    </template>
+                </div>
+                <div class="flex flex-wrap gap-4 mt-2.5 text-xs text-gray-600">
+                    <template x-for="seg in topProjectsBar" :key="'leg-' + seg.key">
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" :class="seg.colorClass"></span>
+                            <span x-text="seg.label"></span> : <strong x-text="formatDays(seg.days)"></strong> (<span x-text="formatPct(seg.pct)"></span>)
+                        </span>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Block 2: Consolidated Sortable Projects Table with Expandable Drill-Down -->
+            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="projects-summary-table">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.consolidated_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold" x-text="sortedProjects.length"></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="expandAllProjects()"
+                                class="text-xs px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition">
+                            {{index $.T "projects.report.expand_all"}}
+                        </button>
+                        <button type="button" @click="collapseAllProjects()"
+                                class="text-xs px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition">
+                            {{index $.T "projects.report.collapse_all"}}
+                        </button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-3 py-2.5 text-left w-8"></th>
+                                <th class="px-3 py-2.5 text-left" :aria-sort="ariaSort(projSortCol, projSortDir, 'code')">
+                                    <button type="button" @click="sortProjBy('code')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.code_col"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'code' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'code' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-left" :aria-sort="ariaSort(projSortCol, projSortDir, 'name')">
+                                    <button type="button" @click="sortProjBy('name')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.project_col"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'name' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'name' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-left" :aria-sort="ariaSort(projSortCol, projSortDir, 'teamName')">
+                                    <button type="button" @click="sortProjBy('teamName')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "admin.projects.team"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'teamName' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'teamName' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-left" :aria-sort="ariaSort(projSortCol, projSortDir, 'endDate')">
+                                    <button type="button" @click="sortProjBy('endDate')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.period_col"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'endDate' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'endDate' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                {{range $mk := $.Data.MonthKeys}}
+                                <th class="px-3 py-2.5 text-right{{if eq $mk $currentMonth}} font-bold text-gray-700{{end}}" :aria-sort="ariaSort(projSortCol, projSortDir, 'm:{{$mk}}')">
+                                    <button type="button" @click="sortProjBy('m:{{$mk}}')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{$mk}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'm:{{$mk}}' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'm:{{$mk}}' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                {{end}}
+                                <th class="px-3 py-2.5 text-right font-bold text-gray-600" title="{{index $.T "projects.report.total_past_title"}}" :aria-sort="ariaSort(projSortCol, projSortDir, 'totalPastDays')">
+                                    <button type="button" @click="sortProjBy('totalPastDays')" class="inline-flex items-center justify-end gap-1 font-bold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_past"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'totalPastDays' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'totalPastDays' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right font-bold text-gray-800" title="{{index $.T "projects.report.total_todate_title"}}" :aria-sort="ariaSort(projSortCol, projSortDir, 'totalToDateDays')">
+                                    <button type="button" @click="sortProjBy('totalToDateDays')" class="inline-flex items-center justify-end gap-1 font-bold uppercase hover:text-gray-900 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_todate"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'totalToDateDays' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'totalToDateDays' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right font-bold text-gray-900" title="{{index $.T "projects.report.total_all_title"}}" :aria-sort="ariaSort(projSortCol, projSortDir, 'totalDays')">
+                                    <button type="button" @click="sortProjBy('totalDays')" class="inline-flex items-center justify-end gap-1 font-bold uppercase hover:text-gray-900 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_all"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'totalDays' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'totalDays' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right" :aria-sort="ariaSort(projSortCol, projSortDir, 'share')">
+                                    <button type="button" @click="sortProjBy('share')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_col"}}</span>
+                                        <span class="text-[10px]" :class="projSortCol === 'share' ? 'text-primary' : 'opacity-30'" x-text="projSortCol === 'share' ? (projSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                            </tr>
+                        </thead>
+                        <template x-for="proj in sortedProjects" :key="proj.id">
+                            <tbody class="border-t border-gray-100">
+                                <tr @click="toggleProjectExpand(proj.id)" class="hover:bg-gray-50 cursor-pointer transition">
+                                    <td class="px-3 py-2.5 text-gray-400">
+                                        <svg class="h-4 w-4 transition-transform"
+                                             :class="expandedProjects[proj.id] ? 'rotate-90 text-gray-700' : ''"
+                                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                        </svg>
+                                    </td>
+                                    <td class="px-3 py-2.5 whitespace-nowrap">
+                                        <span class="font-mono text-xs font-semibold text-gray-600 bg-gray-100 px-2 py-0.5 rounded" x-text="proj.code"></span>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-semibold text-gray-900" x-text="proj.name"></span>
+                                            <span x-show="proj.active" class="text-[11px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.active"}}</span>
+                                            <span x-show="!proj.active" x-cloak class="text-[11px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{{index $.T "projects.report.inactive"}}</span>
+                                            <span x-show="proj.miniProject" x-cloak class="text-[11px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-medium">{{index $.T "admin.projects.mini_project"}}</span>
+                                        </div>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-xs text-gray-600 whitespace-nowrap" x-text="proj.teamName || '—'"></td>
+                                    <td class="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">
+                                        <div class="font-mono" x-text="proj.startDate + ' → ' + proj.endDate"></div>
+                                        <div class="flex flex-wrap gap-1 mt-0.5" x-show="proj.hasAlert" x-cloak>
+                                            <span x-show="proj.isDelayed" class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                                {{index $.T "projects.report.delayed_badge"}} ({{index $.T "projects.report.initial_end_prefix"}} <span class="ml-0.5" x-text="proj.initialEndDate"></span>)
+                                            </span>
+                                            <span x-show="proj.isOverdue" class="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold">
+                                                {{index $.T "projects.report.overdue_badge"}}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    {{range $mk := $.Data.MonthKeys}}
+                                    <td class="px-3 py-2.5 text-right text-gray-600 whitespace-nowrap" x-text="fmtNum(proj.monthTotals['{{$mk}}'])"></td>
+                                    {{end}}
+                                    <td class="px-3 py-2.5 text-right text-gray-600 font-medium whitespace-nowrap" x-text="fmtNum(proj.totalPastDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-gray-800 font-semibold whitespace-nowrap" x-text="fmtNum(proj.totalToDateDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-gray-900 font-bold whitespace-nowrap" x-text="fmtNum(proj.totalDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-blue-700 font-medium whitespace-nowrap" x-text="formatPct(proj.share)"></td>
+                                </tr>
+                                <!-- Drill-down per collaborator -->
+                                <tr x-show="expandedProjects[proj.id]" x-cloak class="bg-gray-50/70">
+                                    <td :colspan="9 + monthKeys.length" class="px-6 py-3">
+                                        <div x-show="proj.userRows.length === 0" class="text-xs text-gray-400 py-1">
+                                            {{index $.T "projects.report.no_entries"}}
+                                        </div>
+                                        <div x-show="proj.userRows.length > 0" class="overflow-x-auto bg-white rounded-lg border border-gray-200">
+                                            <table class="w-full text-xs">
+                                                <thead class="bg-gray-50 text-gray-500 uppercase">
+                                                    <tr>
+                                                        <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.user"}}</th>
+                                                        {{range $mk := $.Data.MonthKeys}}
+                                                        <th class="px-3 py-1.5 text-right">{{$mk}}</th>
+                                                        {{end}}
+                                                        <th class="px-3 py-1.5 text-right">{{index $.T "projects.report.total_past"}}</th>
+                                                        <th class="px-3 py-1.5 text-right">{{index $.T "projects.report.total_todate"}}</th>
+                                                        <th class="px-3 py-1.5 text-right">{{index $.T "projects.report.total_all"}}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody class="divide-y divide-gray-100">
+                                                    <template x-for="u in proj.userRows" :key="proj.id + ':' + u.user_id">
+                                                        <tr @click.stop="toggleUserFilter(u.display_name || u.user_name)" class="hover:bg-gray-50 cursor-pointer">
+                                                            <td class="px-3 py-1.5 font-medium text-gray-800 whitespace-nowrap" x-text="u.display_name || u.user_name"></td>
+                                                            {{range $mk := $.Data.MonthKeys}}
+                                                            <td class="px-3 py-1.5 text-right text-gray-600 whitespace-nowrap" x-text="fmtNum((u.monthly_days || {})['{{$mk}}'])"></td>
+                                                            {{end}}
+                                                            <td class="px-3 py-1.5 text-right text-gray-600 font-medium whitespace-nowrap" x-text="fmtNum(u.total_past_days)"></td>
+                                                            <td class="px-3 py-1.5 text-right text-gray-800 font-semibold whitespace-nowrap" x-text="fmtNum(u.total_todate_days)"></td>
+                                                            <td class="px-3 py-1.5 text-right text-gray-900 font-bold whitespace-nowrap" x-text="fmtNum(u.total_days)"></td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </template>
+                        <tfoot class="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-700">
+                            <tr>
+                                <td class="px-3 py-2.5" colspan="5">{{index $.T "projects.report.total"}}</td>
+                                {{range $mk := $.Data.MonthKeys}}
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap" x-text="fmtNum(grandTotals.monthTotals['{{$mk}}'])"></td>
+                                {{end}}
+                                <td class="px-3 py-2.5 text-right text-gray-600 font-bold whitespace-nowrap" x-text="fmtNum(grandTotals.totalPastDays)"></td>
+                                <td class="px-3 py-2.5 text-right text-gray-800 font-bold whitespace-nowrap" x-text="fmtNum(grandTotals.totalToDateDays)"></td>
+                                <td class="px-3 py-2.5 text-right text-gray-900 font-bold whitespace-nowrap" x-text="fmtNum(grandTotals.totalDays)"></td>
+                                <td class="px-3 py-2.5 text-right text-gray-700 font-bold whitespace-nowrap" x-text="formatPct(grandTotals.share)"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Block 3: Collaborators Summary Table (Sortable + Click-to-Filter) -->
+            <div x-show="collaborators.length > 0" class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="projects-collaborators-summary">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.collaborators_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold" x-text="collaborators.length"></span>
+                    </div>
+                    <span class="text-xs text-gray-400">{{index $.T "projects.report.click_to_filter"}}</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-3 py-2.5 text-left" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'displayName')">
+                                    <button type="button" @click="sortCollabBy('displayName')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.user"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'displayName' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'displayName' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-center" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'projectsCount')">
+                                    <button type="button" @click="sortCollabBy('projectsCount')" class="inline-flex items-center justify-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.projects_col"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'projectsCount' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'projectsCount' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                {{range $mk := $.Data.MonthKeys}}
+                                <th class="px-3 py-2.5 text-right{{if eq $mk $currentMonth}} font-bold text-gray-700{{end}}" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'm:{{$mk}}')">
+                                    <button type="button" @click="sortCollabBy('m:{{$mk}}')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{$mk}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'm:{{$mk}}' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'm:{{$mk}}' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                {{end}}
+                                <th class="px-3 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'totalPastDays')">
+                                    <button type="button" @click="sortCollabBy('totalPastDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_past"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'totalPastDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'totalPastDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'totalToDateDays')">
+                                    <button type="button" @click="sortCollabBy('totalToDateDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-900 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_todate"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'totalToDateDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'totalToDateDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'totalDays')">
+                                    <button type="button" @click="sortCollabBy('totalDays')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-900 transition ml-auto">
+                                        <span>{{index $.T "projects.report.total_all"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'totalDays' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'totalDays' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-3 py-2.5 text-right" :aria-sort="ariaSort(collabSortCol, collabSortDir, 'share')">
+                                    <button type="button" @click="sortCollabBy('share')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_col"}}</span>
+                                        <span class="text-[10px]" :class="collabSortCol === 'share' ? 'text-primary' : 'opacity-30'" x-text="collabSortCol === 'share' ? (collabSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <template x-for="c in collaborators" :key="c.userId + ':' + c.displayName">
+                                <tr @click="toggleUserFilter(c.displayName)"
+                                    :class="filterUser.trim().toLowerCase() === c.displayName.trim().toLowerCase() ? 'bg-blue-50' : 'hover:bg-gray-50'"
+                                    class="cursor-pointer transition">
+                                    <td class="px-3 py-2.5 font-medium text-gray-800 whitespace-nowrap" x-text="c.displayName"></td>
+                                    <td class="px-3 py-2.5 text-center">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700" x-text="c.projectsCount"></span>
+                                    </td>
+                                    {{range $mk := $.Data.MonthKeys}}
+                                    <td class="px-3 py-2.5 text-right text-gray-600 whitespace-nowrap" x-text="fmtNum(c.monthlyDays['{{$mk}}'])"></td>
+                                    {{end}}
+                                    <td class="px-3 py-2.5 text-right text-gray-600 font-medium whitespace-nowrap" x-text="fmtNum(c.totalPastDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-gray-800 font-semibold whitespace-nowrap" x-text="fmtNum(c.totalToDateDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-gray-900 font-bold whitespace-nowrap" x-text="fmtNum(c.totalDays)"></td>
+                                    <td class="px-3 py-2.5 text-right text-blue-700 font-medium whitespace-nowrap" x-text="formatPct(c.share)"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
         {{end}}
     </div>
-    {{end}}
-    {{end}}
 
-    <!-- Hidden flat table used for Excel export -->
-    <table id="projects-export-table" style="display:none" aria-hidden="true">
-        <thead>
-            <tr>
-                <th>{{index $.T "projects.report.user"}}</th>
-                <th>Project</th>
-                <th>Code</th>
-                {{range $mk := .MonthKeys}}<th>{{$mk}}</th>{{end}}
-                <th>{{index $.T "projects.report.total_past"}}</th>
-                <th>{{index $.T "projects.report.total_todate"}}</th>
-                <th>{{index $.T "projects.report.total_all"}}</th>
-            </tr>
-        </thead>
-        <tbody>
-            {{range $row := .Rows}}
-            {{range $urow := $row.UserRows}}
-            <tr>
-                <td>{{$urow.User.Name}}</td>
-                <td>{{$row.Project.Name}}</td>
-                <td>{{$row.Project.Code}}</td>
-                {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $urow.MonthlyDays $mk)}}</td>{{end}}
-                <td>{{fmtF $urow.TotalPastDays}}</td>
-                <td>{{fmtF $urow.TotalToDateDays}}</td>
-                <td>{{fmtF $urow.TotalDays}}</td>
-            </tr>
-            {{end}}
-            <tr>
-                <td>{{index $.T "projects.report.total"}}</td>
-                <td>{{$row.Project.Name}}</td>
-                <td>{{$row.Project.Code}}</td>
-                {{range $mk := $.Data.MonthKeys}}<td>{{fmtF (index $row.MonthTotals $mk)}}</td>{{end}}
-                <td>{{fmtF $row.TotalPastDays}}</td>
-                <td>{{fmtF $row.TotalToDateDays}}</td>
-                <td>{{fmtF $row.TotalDays}}</td>
-            </tr>
-            {{end}}
-        </tbody>
-    </table>
     <script defer src="/static/js/xlsx.full.min.js"></script>
     <script>
     var _dateRangeTimer;
@@ -837,14 +1116,9 @@
     }
 
     function exportProjectsReport() {
-        if (typeof XLSX === 'undefined') {
-            alert('Impossible de charger la librairie Excel. Vérifiez votre connexion.');
-            return;
+        if (typeof window._exportProjectsSummaryReport === 'function') {
+            window._exportProjectsSummaryReport();
         }
-        const el = document.getElementById('projects-export-table');
-        if (!el) return;
-        const wb = XLSX.utils.table_to_book(el, { sheet: 'Projets', raw: false });
-        XLSX.writeFile(wb, 'projects_report.xlsx');
     }
     </script>
     {{end}}

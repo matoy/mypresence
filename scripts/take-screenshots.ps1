@@ -1,11 +1,16 @@
-# Screenshot script for myPresence using Edge CDP
-# Usage: pwsh -File scripts\take-screenshots.ps1
+﻿# Screenshot script for myPresence using Edge CDP
+# Usage: pwsh -File scripts\take-screenshots.ps1 [-BaseUrl http://localhost:8080]
 
-$EdgeExe  = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-$CdpPort  = 9223   # use different port to avoid conflict
-$BaseUrl  = "http://localhost:8080"
-$OutDir   = Join-Path $PSScriptRoot "..\docs\screenshots"
-$TmpDir   = Join-Path $env:TEMP "edge-cdp-screenshots"
+param(
+    [string]$BaseUrl = "http://localhost:8080"
+)
+
+$EdgeExe      = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+$CdpPort      = 9223   # use different port to avoid conflict
+$BaseUrl      = $BaseUrl.TrimEnd("/")
+$CookieDomain = ([Uri]$BaseUrl).Host
+$OutDir       = Join-Path $PSScriptRoot "..\docs\screenshots"
+$TmpDir       = Join-Path $env:TEMP "edge-cdp-screenshots"
 
 # Fresh login to get a valid session cookie
 $wr = [System.Net.WebRequest]::Create("$BaseUrl/login")
@@ -20,9 +25,22 @@ New-Item -ItemType Directory -Force $TmpDir | Out-Null
 
 # Screenshots need pages with real data — target the same "last month" the
 # seed script (scripts\seed-demo-data.ps1) fills in, not a fixed calendar month.
-$LastMonth = (Get-Date).AddMonths(-1)
+$Now             = Get-Date
+$LastMonth       = $Now.AddMonths(-1)
 $ScreenshotYear  = $LastMonth.Year
 $ScreenshotMonth = $LastMonth.Month
+
+# Showcase working date for /floorplan (matches seed-demo-data.ps1 logic)
+$CurYear = $Now.Year
+$fixedNonImputedFR = @(
+    "$CurYear-01-01", "$CurYear-05-01", "$CurYear-05-08", "$CurYear-07-14",
+    "$CurYear-08-15", "$CurYear-11-01", "$CurYear-11-11", "$CurYear-12-25"
+)
+$fpCursor = $Now.Date
+while ($fpCursor.DayOfWeek -in 'Saturday', 'Sunday' -or ($fixedNonImputedFR -contains $fpCursor.ToString("yyyy-MM-dd"))) {
+    $fpCursor = $fpCursor.AddDays(-1)
+}
+$FloorplanDate = $fpCursor.ToString("yyyy-MM-dd")
 
 # ── CDP helpers ─────────────────────────────────────────────────────────────
 
@@ -110,7 +128,7 @@ function Wait-ImagesLoaded ($ws, [int]$cmdId, [int]$timeoutMs = 8000) {
 
 # ── Screenshot function ───────────────────────────────────────────────────────
 
-function Take-Screenshot ($ws, [int]$cmdId, [string]$url, [string]$filename, [int]$waitMs = 3500) {
+function Take-Screenshot ($ws, [int]$cmdId, [string]$url, [string]$filename, [int]$waitMs = 3500, [int]$height = 900) {
     Write-Host "  → $url"
 
     # Navigate
@@ -132,7 +150,7 @@ function Take-Screenshot ($ws, [int]$cmdId, [string]$url, [string]$filename, [in
         format  = "png"
         quality = 100
         captureBeyondViewport = $true
-        clip = @{ x=0; y=0; width=1440; height=900; scale=1.5 }
+        clip = @{ x=0; y=0; width=1440; height=$height; scale=1.5 }
     }
     $cmdId++
 
@@ -177,17 +195,17 @@ try {
 
     # Set session cookie
     Invoke-CDP $ws $cmdId "Network.setCookie" @{
-        name   = "session"
-        value  = ($Cookie -replace "^session=","")
-        domain = "localhost"
-        path   = "/"
+        name     = "session"
+        value    = ($Cookie -replace "^session=","")
+        domain   = $CookieDomain
+        path     = "/"
         httpOnly = $true
         sameSite = "Lax"
     } | Out-Null; $cmdId++
 
     # Set language to English
     Invoke-CDP $ws $cmdId "Network.setCookie" @{
-        name="lang"; value="en"; domain="localhost"; path="/"; sameSite="Lax"
+        name="lang"; value="en"; domain=$CookieDomain; path="/"; sameSite="Lax"
     } | Out-Null; $cmdId++
     Write-Host "Cookie set"
 
@@ -198,10 +216,10 @@ try {
     $restoreCookies = {
         Invoke-CDP $ws $cmdId "Network.setCookie" @{
             name="session"; value=($Cookie -replace "^session=","")
-            domain="localhost"; path="/"; httpOnly=$true; sameSite="Lax"
+            domain=$CookieDomain; path="/"; httpOnly=$true; sameSite="Lax"
         } | Out-Null; $cmdId++
         Invoke-CDP $ws $cmdId "Network.setCookie" @{
-            name="lang"; value="en"; domain="localhost"; path="/"; sameSite="Lax"
+            name="lang"; value="en"; domain=$CookieDomain; path="/"; sameSite="Lax"
         } | Out-Null; $cmdId++
     }
 
@@ -240,17 +258,23 @@ try {
     # 7. Activity report (last month — filled in by the seed script)
     $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/activity?year=$ScreenshotYear&month=$ScreenshotMonth"       "07-activity"  2500
 
-    # 8. Floor plan
-    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/floorplan"            "08-floorplan" 4500
+    # 8. Floor plan (on a working day with seeded reservations)
+    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/floorplan?date=$FloorplanDate" "08-floorplan" 4500
 
     # 8b. Floorplans Admin
     $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/floorplans"     "08b-floorplans-admin" 2500
 
+    # 8c. Lockers Admin
+    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/lockers"        "08c-lockers-admin"    2500
+
     # 9. Project time imputation (last month — filled in by the seed script)
     $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/projects?year=$ScreenshotYear&month=$ScreenshotMonth" "09-projects-imputation" 2500
 
-    # 10. Projects report
-    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/projects-report"       "10-projects-report"      2500
+    # 10. Projects report (summary view)
+    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/projects-report" "10-projects-report" 3500 1450
+
+    # 10b. Tasks report (manual activities view)
+    $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/projects-report?view=activities&team=all&year=$ScreenshotYear&month=$ScreenshotMonth" "10b-tasks-report" 3500 1450
 
     # 11. Sites report
     $cmdId = Take-Screenshot $ws $cmdId "$BaseUrl/admin/sites-report?year=$ScreenshotYear&month=$ScreenshotMonth" "11-sites-report" 2500

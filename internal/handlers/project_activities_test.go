@@ -1072,3 +1072,127 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 		t.Errorf("expected 0 extra Jira calls on second load, got total %d", calls)
 	}
 }
+
+func TestBuildProjectsReportJSON_IncludesDisplayNameAndScheduleFields(t *testing.T) {
+	rows := []models.ProjectReportRow{
+		{
+			Project: models.Project{
+				ID:             7,
+				Code:           "PRJ-07",
+				Name:           "Platform",
+				TeamName:       "Core",
+				Active:         true,
+				MiniProject:    true,
+				StartDate:      "2026-01-01",
+				EndDate:        "2026-06-30",
+				InitialEndDate: "2026-03-31",
+			},
+			MonthTotals:     map[string]float64{"2026-05": 12},
+			TotalPastDays:   5,
+			TotalToDateDays: 12,
+			TotalDays:       15,
+			UserRows: []models.ProjectUserMonth{
+				{
+					User:            models.User{ID: 42, Name: "Bertrand PERRIN (EXTERNE)"},
+					MonthlyDays:     map[string]float64{"2026-05": 12},
+					TotalPastDays:   5,
+					TotalToDateDays: 12,
+					TotalDays:       15,
+				},
+			},
+		},
+	}
+
+	got := buildProjectsReportJSON(rows)
+	if len(got) != 1 || got[0].Code != "PRJ-07" || got[0].InitialEndDate != "2026-03-31" || !got[0].MiniProject {
+		t.Fatalf("unexpected JSON row: %+v", got)
+	}
+	if len(got[0].UserRows) != 1 || got[0].UserRows[0].DisplayName != "BPE - Bertrand PERRIN (EXTERNE)" {
+		t.Fatalf("expected trigram display name 'BPE - Bertrand PERRIN (EXTERNE)', got %+v", got[0].UserRows)
+	}
+}
+
+func TestAdminProjectsReportTemplate_SummaryViewRendersSyntheticDashboard(t *testing.T) {
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	tplPath := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "../../web/templates/admin_projects_report.html"))
+	tplBytes, err := os.ReadFile(tplPath)
+	if err != nil {
+		t.Fatalf("read admin_projects_report template: %v", err)
+	}
+	funcMap := buildActivityTemplateFuncMap()
+	funcMap["json"] = func(v interface{}) template.JS {
+		b, _ := json.Marshal(v)
+		return template.JS(b) //nolint:gosec
+	}
+	tmpl, err := template.New("admin_projects_report.html").Funcs(funcMap).Parse(string(tplBytes))
+	if err != nil {
+		t.Fatalf("parse admin_projects_report template: %v", err)
+	}
+
+	rawRows := []models.ProjectReportRow{
+		{
+			Project: models.Project{
+				ID:             1,
+				Code:           "ERP-1",
+				Name:           "SAP Migration",
+				TeamName:       "Core",
+				Active:         true,
+				StartDate:      "2026-01-01",
+				EndDate:        "2026-06-30",
+				InitialEndDate: "2026-03-31",
+			},
+			MonthTotals:     map[string]float64{"2026-05": 8},
+			TotalPastDays:   4,
+			TotalToDateDays: 8,
+			TotalDays:       10,
+			UserRows: []models.ProjectUserMonth{
+				{User: models.User{ID: 1, Name: "Jonathan BECKER"}, MonthlyDays: map[string]float64{"2026-05": 8}, TotalPastDays: 4, TotalToDateDays: 8, TotalDays: 10},
+			},
+		},
+	}
+
+	root := models.PageData{
+		T: i18n.T("fr"),
+		Data: map[string]interface{}{
+			"ViewMode":        "summary",
+			"Rows":            rawRows,
+			"ReportRowsJSON":  buildProjectsReportJSON(rawRows),
+			"MonthKeys":       []string{"2026-05"},
+			"CurrentMonth":    "2026-05",
+			"Today":           "2026-12-01",
+			"Teams":           []models.Team{{ID: 1, Name: "Core"}},
+			"FilterText":      "",
+			"FilterActive":    "1",
+			"FilterTeam":      int64(0),
+			"FilterMini":      "",
+			"FilterDateFrom":  "",
+			"FilterDateTo":    "",
+			"ShowProjectsTab": true,
+			"ShowTasksTab":    true,
+		},
+	}
+
+	var out bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&out, "content", root); err != nil {
+		t.Fatalf("execute admin_projects_report summary template: %v", err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`id="projects-report-data"`,
+		`x-data="projectsSummaryReportApp()"`,
+		`id="projects-filter-user"`,
+		`id="projects-kpi-cards"`,
+		`id="projects-summary-table"`,
+		`id="projects-collaborators-summary"`,
+		`onclick="exportProjectsReport()"`,
+		`JBE - Jonathan BECKER`,
+		`ERP-1`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected rendered summary template to contain %q", want)
+		}
+	}
+}

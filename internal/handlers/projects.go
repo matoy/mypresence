@@ -518,6 +518,76 @@ func reportTabVisibilityFromTeams(currentUser *models.User, accessibleIDs []int6
 	return showProjects, showTasks
 }
 
+type projectReportJSONUser struct {
+	UserID          int64              `json:"user_id"`
+	UserName        string             `json:"user_name"`
+	DisplayName     string             `json:"display_name"`
+	MonthlyDays     map[string]float64 `json:"monthly_days"`
+	TotalPastDays   float64            `json:"total_past_days"`
+	TotalToDateDays float64            `json:"total_todate_days"`
+	TotalDays       float64            `json:"total_days"`
+}
+
+type projectReportJSONRow struct {
+	ID              int64                   `json:"id"`
+	Code            string                  `json:"code"`
+	Name            string                  `json:"name"`
+	TeamName        string                  `json:"team_name"`
+	Active          bool                    `json:"active"`
+	MiniProject     bool                    `json:"mini_project"`
+	StartDate       string                  `json:"start_date"`
+	EndDate         string                  `json:"end_date"`
+	InitialEndDate  string                  `json:"initial_end_date"`
+	MonthTotals     map[string]float64      `json:"month_totals"`
+	TotalPastDays   float64                 `json:"total_past_days"`
+	TotalToDateDays float64                 `json:"total_todate_days"`
+	TotalDays       float64                 `json:"total_days"`
+	UserRows        []projectReportJSONUser `json:"user_rows"`
+}
+
+func buildProjectsReportJSON(rows []models.ProjectReportRow) []projectReportJSONRow {
+	out := make([]projectReportJSONRow, 0, len(rows))
+	for _, r := range rows {
+		users := make([]projectReportJSONUser, 0, len(r.UserRows))
+		for _, u := range r.UserRows {
+			md := u.MonthlyDays
+			if md == nil {
+				md = map[string]float64{}
+			}
+			users = append(users, projectReportJSONUser{
+				UserID:          u.User.ID,
+				UserName:        u.User.Name,
+				DisplayName:     models.FormatDisplayName(u.User.Name),
+				MonthlyDays:     md,
+				TotalPastDays:   u.TotalPastDays,
+				TotalToDateDays: u.TotalToDateDays,
+				TotalDays:       u.TotalDays,
+			})
+		}
+		mt := r.MonthTotals
+		if mt == nil {
+			mt = map[string]float64{}
+		}
+		out = append(out, projectReportJSONRow{
+			ID:              r.Project.ID,
+			Code:            r.Project.Code,
+			Name:            r.Project.Name,
+			TeamName:        r.Project.TeamName,
+			Active:          r.Project.Active,
+			MiniProject:     r.Project.MiniProject,
+			StartDate:       r.Project.StartDate,
+			EndDate:         r.Project.EndDate,
+			InitialEndDate:  r.Project.InitialEndDate,
+			MonthTotals:     mt,
+			TotalPastDays:   r.TotalPastDays,
+			TotalToDateDays: r.TotalToDateDays,
+			TotalDays:       r.TotalDays,
+			UserRows:        users,
+		})
+	}
+	return out
+}
+
 // ProjectsReportPage renders the projects report page (GET /admin/projects-report).
 func (h *ProjectsHandler) ProjectsReportPage(w http.ResponseWriter, r *http.Request) {
 	currentUser := middleware.GetUser(r)
@@ -590,8 +660,10 @@ func (h *ProjectsHandler) ProjectsReportPage(w http.ResponseWriter, r *http.Requ
 	h.Render(w, r, "admin_projects_report", map[string]interface{}{
 		"ViewMode":        "summary",
 		"Rows":            filtered,
+		"ReportRowsJSON":  buildProjectsReportJSON(filtered),
 		"MonthKeys":       monthKeys,
 		"CurrentMonth":    monthKeys[len(monthKeys)-1],
+		"Today":           now.Format("2006-01-02"),
 		"Teams":           allTeams,
 		"FilterText":      filterText,
 		"FilterActive":    filterActive,

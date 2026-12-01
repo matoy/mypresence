@@ -184,8 +184,19 @@ test.describe('09 - Classic Projects, Decertification, Excel Exports, Reminders,
     ]);
     await page.waitForLoadState('networkidle');
 
-    // Excel export on /admin/projects-report & /admin/sites-report
-    await page.goto('/admin/projects-report');
+    // Excel export & enhanced synthetic projects view on /admin/projects-report + /admin/sites-report
+    await page.goto('/admin/projects-report?date_from=2027-03&date_to=2027-03');
+    await expect(page.locator('#projects-kpi-cards')).toBeVisible();
+    await expect(page.locator('#projects-summary-table')).toContainText('E2E-CL');
+    await expect(page.locator('#projects-collaborators-summary')).toContainText('CEE - Classic E2E');
+
+    // Expand project drill-down and test column sorting
+    const codeHeader = page.locator('#projects-summary-table thead th').nth(1);
+    await codeHeader.locator('button').click();
+    await expect(codeHeader).toHaveAttribute('aria-sort', 'ascending');
+    await page.locator('#projects-summary-table tbody tr', { hasText: 'E2E-CL' }).first().click();
+    await expect(page.locator('#projects-summary-table')).toContainText('CEE - Classic E2E');
+
     await expectXlsxDownload(page, page.locator('button[onclick="exportProjectsReport()"]'));
 
     await page.goto('/admin/sites-report');
