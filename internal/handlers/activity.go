@@ -988,10 +988,6 @@ func (c *periodCalendar) infoForCountry(country string) *countryHolidayInfo {
 	return info
 }
 
-func (c *periodCalendar) userWorkingDays(country string) int {
-	return c.infoForCountry(country).workingDays
-}
-
 // enrichStatsWithCalendar populates WorkingDays, HolidayDays, NotSetDays, and
 // HolidayTooltip on each UserStats item using each user's country holidays.
 func enrichStatsWithCalendar(stats []models.UserStats, cal *periodCalendar) (totalHolidays int, totalWorkingDays, totalNotSet float64, minHol, maxHol int) {

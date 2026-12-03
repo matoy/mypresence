@@ -198,11 +198,12 @@ func TestActivity_MultiCountryHolidaysAndImputableSemantics(t *testing.T) {
 		t.Fatalf("expected 2 API stats rows, got %d", len(apiStats))
 	}
 	for _, s := range apiStats {
-		if s.User.ID == uFR {
+		switch s.User.ID {
+		case uFR:
 			if s.WorkingDays != 20 || s.HolidayDays != 1 || !almostEqualFloat(s.NotSetDays, 1.0) {
 				t.Errorf("API FR stats mismatch: %+v", s)
 			}
-		} else if s.User.ID == uMA {
+		case uMA:
 			if s.WorkingDays != 19 || s.HolidayDays != 2 || !almostEqualFloat(s.NotSetDays, 0.0) {
 				t.Errorf("API MA stats mismatch: %+v", s)
 			}
