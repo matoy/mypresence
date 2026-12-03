@@ -121,6 +121,7 @@ func buildTemplateFuncMap(cfg *config.Config) template.FuncMap {
 		"presenceHalf":     tmplPresenceHalf,
 		"hasDatePresence":  tmplHasDatePresence,
 		"presenceOverride": tmplPresenceOverride,
+		"userDayHoliday":   tmplUserDayHoliday,
 		"dict": func(pairs ...interface{}) map[string]interface{} {
 			d := make(map[string]interface{})
 			for i := 0; i < len(pairs)-1; i += 2 {

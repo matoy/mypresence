@@ -81,6 +81,22 @@ func tmplPresenceOverride(m map[string]models.PresenceOverride, date string) *mo
 	return nil
 }
 
+// tmplUserDayHoliday returns the Holiday for (userID, date) if present, or nil.
+func tmplUserDayHoliday(m map[int64]map[string]models.Holiday, userID int64, date string) *models.Holiday {
+	if m == nil {
+		return nil
+	}
+	byDate, ok := m[userID]
+	if !ok || byDate == nil {
+		return nil
+	}
+	hol, ok := byDate[date]
+	if !ok {
+		return nil
+	}
+	return &hol
+}
+
 // tmplActivitySummaryRocket returns true when the achievement criteria are met:
 // - not set equals 0 (with tolerance)
 // - on-site ratio >= onsiteThreshold (configurable, default 60%)

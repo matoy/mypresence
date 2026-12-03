@@ -413,10 +413,14 @@ func TeamMatchesHoliday(teamCountries []string, hol Holiday) bool {
 
 // UserStats holds stats for a single user over a period.
 type UserStats struct {
-	User         User
-	StatusCounts map[int64]float64 // statusID -> day count (0.5 per half-day)
-	BillableDays float64
-	OnSiteDays   float64
+	User           User              `json:"User"`
+	StatusCounts   map[int64]float64 `json:"StatusCounts"` // statusID -> day count (0.5 per half-day)
+	BillableDays   float64           `json:"BillableDays"`
+	OnSiteDays     float64           `json:"OnSiteDays"`
+	WorkingDays    int               `json:"working_days"`
+	HolidayDays    int               `json:"holiday_days"`
+	NotSetDays     float64           `json:"not_set_days"`
+	HolidayTooltip string            `json:"-"`
 }
 
 // PresenceLog records a set or clear action on a user's presence.

@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .Data}}
-{{$allStatuses := .Statuses}}{{$execStatuses := .ExecStatuses}}{{if not $execStatuses}}{{$execStatuses = $allStatuses}}{{end}}{{$teamStatuses := .TeamStatuses}}{{if not $teamStatuses}}{{$teamStatuses = $allStatuses}}{{end}}{{$selectedTeamID := .SelectedTeamID}}{{$selectedDomainID := .SelectedDomainID}}{{$selectedSite := .SelectedSite}}{{$days := .Days}}{{$presenceMap := .PresenceMap}}{{$statusTotals := .StatusTotals}}{{$workingDays := .WorkingDays}}{{$workingDaysExcl := .WorkingDaysExcl}}{{$holidayCount := .HolidayCount}}{{$dayBillable := .DayBillable}}{{$dayOnSite := .DayOnSite}}{{$showProjectActivity := .ShowProjectActivity}}{{$projectActivityByUser := .ProjectActivityByUser}}{{$showExecSummary := .ShowExecSummary}}{{$execStatusTotals := .ExecStatusTotals}}{{$execTotalBillable := .ExecTotalBillable}}{{$execTotalOnSite := .ExecTotalOnSite}}{{$execTotalNotSet := .ExecTotalNotSet}}{{$execTotalWorkingDays := .ExecTotalWorkingDays}}{{$execProjectActivityPct := .ExecProjectActivityPct}}{{$execUserCount := .ExecUserCount}}{{$ytdBillableByUser := .YTDBillableByUser}}{{$totalYTDBillable := .TotalYTDBillable}}{{$certifiedUsers := .Certified}}{{$projectCertifiedUsers := .ProjectCertified}}{{$canDecertify := .CanDecertify}}{{$month := .Month}}{{$year := .Year}}{{$showDailyBreakdown := .ShowDailyBreakdown}}
+{{$allStatuses := .Statuses}}{{$execStatuses := .ExecStatuses}}{{if not $execStatuses}}{{$execStatuses = $allStatuses}}{{end}}{{$teamStatuses := .TeamStatuses}}{{if not $teamStatuses}}{{$teamStatuses = $allStatuses}}{{end}}{{$selectedTeamID := .SelectedTeamID}}{{$selectedDomainID := .SelectedDomainID}}{{$selectedSite := .SelectedSite}}{{$days := .Days}}{{$presenceMap := .PresenceMap}}{{$userHolidayMap := .UserHolidayMap}}{{$statusTotals := .StatusTotals}}{{$totalHolidays := .TotalHolidays}}{{$workingDays := .WorkingDays}}{{$workingDaysExcl := .WorkingDaysExcl}}{{$holidayCount := .HolidayCount}}{{$dayBillable := .DayBillable}}{{$dayOnSite := .DayOnSite}}{{$showProjectActivity := .ShowProjectActivity}}{{$projectActivityByUser := .ProjectActivityByUser}}{{$showExecSummary := .ShowExecSummary}}{{$execStatusTotals := .ExecStatusTotals}}{{$execTotalHolidays := .ExecTotalHolidays}}{{$execTotalBillable := .ExecTotalBillable}}{{$execTotalOnSite := .ExecTotalOnSite}}{{$execTotalNotSet := .ExecTotalNotSet}}{{$execTotalWorkingDays := .ExecTotalWorkingDays}}{{$execProjectActivityPct := .ExecProjectActivityPct}}{{$execUserCount := .ExecUserCount}}{{$ytdBillableByUser := .YTDBillableByUser}}{{$totalYTDBillable := .TotalYTDBillable}}{{$certifiedUsers := .Certified}}{{$projectCertifiedUsers := .ProjectCertified}}{{$canDecertify := .CanDecertify}}{{$month := .Month}}{{$year := .Year}}{{$showDailyBreakdown := .ShowDailyBreakdown}}
 <style>
 #summary-table .act-pill,#exec-summary-table .act-pill{display:inline-flex;align-items:center;justify-content:center;min-width:1.75rem;height:1.75rem;border-radius:9999px;font-size:.75rem;line-height:1rem;font-weight:700}
 #summary-table .act-td{padding:.625rem .75rem;text-align:center}
@@ -144,6 +144,9 @@
                         {{.Name}}
                     </th>
                     {{end}}
+                    <th class="px-3 py-3 text-center text-xs font-semibold text-slate-600 uppercase border-b border-blue-100 bg-slate-50">
+                        {{index $.T "activity.holidays_col"}}
+                    </th>
                     <th class="px-4 py-3 text-center text-xs font-semibold text-gray-400 uppercase border-b border-blue-100 bg-gray-50">
                         {{index $.T "activity.not_set"}}
                     </th>
@@ -182,6 +185,15 @@
                         {{end}}
                     </td>
                     {{end}}
+                    <td class="px-3 py-3 text-center bg-slate-50">
+                        {{if $execTotalHolidays}}
+                        <span class="inline-flex items-center justify-center min-w-[28px] h-7 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">
+                            {{$execTotalHolidays}}
+                        </span>
+                        {{else}}
+                        <span class="text-gray-300">-</span>
+                        {{end}}
+                    </td>
                     <td class="px-4 py-3 text-center bg-gray-50">
                         {{if $execTotalNotSet}}
                         <span class="inline-flex items-center justify-center min-w-[28px] h-7 rounded-full bg-gray-300 text-gray-700 text-xs font-bold">
@@ -240,7 +252,7 @@
         </div>
         <div class="bg-white rounded-xl shadow-md p-5">
             <p class="text-sm text-gray-500">{{if .IsRange}}{{index $.T "activity.working_days_period"}}{{else}}{{index $.T "activity.working_days"}}{{end}}</p>
-            <p class="text-3xl font-bold text-gray-800 mt-1">{{.WorkingDays}}{{if .HolidayCount}} <span class="text-lg font-medium text-gray-400">({{.HolidayCount}} {{if eq .HolidayCount 1}}{{index $.T "activity.holiday_s"}}{{else}}{{index $.T "activity.holiday_p"}}{{end}})</span>{{end}}</p>
+            <p class="text-3xl font-bold text-gray-800 mt-1">{{.WorkingDays}}{{if .HasStatsHolidayRange}}{{if eq .MinHolidayCount .MaxHolidayCount}}{{if gt .MinHolidayCount 0}} <span class="text-lg font-medium text-gray-400">({{.MinHolidayCount}} {{if eq .MinHolidayCount 1}}{{index $.T "activity.holiday_s"}}{{else}}{{index $.T "activity.holiday_p"}}{{end}})</span>{{end}}{{else}} <span class="text-lg font-medium text-gray-400">({{.MinHolidayCount}}&ndash;{{.MaxHolidayCount}} {{index $.T "activity.holiday_p"}})</span>{{end}}{{else if .HolidayCount}} <span class="text-lg font-medium text-gray-400">({{.HolidayCount}} {{if eq .HolidayCount 1}}{{index $.T "activity.holiday_s"}}{{else}}{{index $.T "activity.holiday_p"}}{{end}})</span>{{end}}</p>
         </div>
         <div class="bg-white rounded-xl shadow-md p-5">
             <p class="text-sm text-gray-500">{{index $.T "activity.total_billable_kpi"}}</p>
@@ -280,6 +292,9 @@
                         {{.Name}}
                     </th>
                     {{end}}
+                    <th class="px-3 py-3 text-center text-xs font-semibold text-slate-600 uppercase border-b border-gray-200 bg-slate-50">
+                        {{index $.T "activity.holidays_col"}}
+                    </th>
                     <th class="px-4 py-3 text-center text-xs font-semibold text-gray-400 uppercase border-b border-gray-200 bg-gray-50">
                         {{index $.T "activity.not_set"}}
                     </th>
@@ -335,6 +350,15 @@
                         {{end}}
                     </td>
                     {{end}}
+                    <td class="px-3 py-3 text-center bg-slate-50/80">
+                        {{if $tg.TotalHolidays}}
+                        <span class="inline-flex items-center justify-center min-w-[28px] h-7 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">
+                            {{$tg.TotalHolidays}}
+                        </span>
+                        {{else}}
+                        <span class="text-gray-300">-</span>
+                        {{end}}
+                    </td>
                     <td class="px-4 py-3 text-center bg-gray-50/80">
                         {{if $tg.TotalNotSet}}
                         <span class="inline-flex items-center justify-center min-w-[28px] h-7 rounded-full bg-gray-300 text-gray-700 text-xs font-bold">
@@ -435,9 +459,18 @@
                         {{end}}
                     </td>
                     {{end}}
+                    <td class="act-td bg-slate-50" {{if .HolidayTooltip}}title="{{.HolidayTooltip}}"{{end}}>
+                        {{if .HolidayDays}}
+                        <span class="act-pill bg-slate-200 text-slate-700">{{.HolidayDays}}</span>
+                        {{else}}
+                        <span class="text-gray-300">-</span>
+                        {{end}}
+                    </td>
                     <td class="act-td-wide bg-gray-50">
+                        {{$uWorking := .WorkingDays}}{{if and (eq $uWorking 0) (eq .HolidayDays 0)}}{{$uWorking = $tg.WorkingDaysExcl}}{{end}}
                         {{$setF := sumMapF $stat.StatusCounts}}
-                        {{$notSetF := subF (i2f $tg.WorkingDaysExcl) $setF}}
+                        {{$notSetF := subF (i2f $uWorking) $setF}}
+                        {{if lt $notSetF (i2f 0)}}{{$notSetF = (i2f 0)}}{{end}}
                         {{if $notSetF}}
                         <span class="act-pill bg-gray-300 text-gray-700">{{fmtF $notSetF}}</span>
                         {{else}}
@@ -455,8 +488,8 @@
                         {{end}}
                     </td>
                     <td class="act-td-wide bg-purple-50">
-                        {{if $tg.WorkingDaysExcl}}
-                        <span class="text-sm font-medium text-purple-700">{{percentF .BillableDays (i2f $tg.WorkingDaysExcl)}}%</span>
+                        {{if $uWorking}}
+                        <span class="text-sm font-medium text-purple-700">{{percentF .BillableDays (i2f $uWorking)}}%</span>
                         {{else}}
                         <span class="text-gray-300">—</span>
                         {{end}}
@@ -542,9 +575,20 @@
                         {{end}}
                     </td>
                     {{end}}
+                    <td class="px-3 py-3 text-center bg-slate-50" {{if .HolidayTooltip}}title="{{.HolidayTooltip}}"{{end}}>
+                        {{if .HolidayDays}}
+                        <span class="act-pill bg-slate-200 text-slate-700">
+                            {{.HolidayDays}}
+                        </span>
+                        {{else}}
+                        <span class="text-gray-300">-</span>
+                        {{end}}
+                    </td>
                     <td class="px-4 py-3 text-center bg-gray-50">
+                        {{$uWorking := .WorkingDays}}{{if and (eq $uWorking 0) (eq .HolidayDays 0)}}{{$uWorking = $workingDaysExcl}}{{end}}
                         {{$setF := sumMapF $stat.StatusCounts}}
-                        {{$notSetF := subF (i2f $workingDaysExcl) $setF}}
+                        {{$notSetF := subF (i2f $uWorking) $setF}}
+                        {{if lt $notSetF (i2f 0)}}{{$notSetF = (i2f 0)}}{{end}}
                         {{if $notSetF}}
                         <span class="act-pill bg-gray-300 text-gray-700">
                             {{fmtF $notSetF}}
@@ -566,8 +610,8 @@
                         {{end}}
                     </td>
                     <td class="px-4 py-3 text-center bg-purple-50">
-                        {{if $workingDaysExcl}}
-                        <span class="text-sm font-medium text-purple-700">{{percentF .BillableDays (i2f $workingDaysExcl)}}%</span>
+                        {{if $uWorking}}
+                        <span class="text-sm font-medium text-purple-700">{{percentF .BillableDays (i2f $uWorking)}}%</span>
                         {{else}}
                         <span class="text-gray-300">—</span>
                         {{end}}
@@ -614,6 +658,13 @@
                         {{end}}
                     </td>
                     {{end}}
+                    <td class="px-3 py-3 text-center bg-slate-50">
+                        {{if .TotalHolidays}}
+                        <span class="text-slate-600 font-bold text-lg">{{.TotalHolidays}}</span>
+                        {{else}}
+                        <span class="text-gray-300">-</span>
+                        {{end}}
+                    </td>
                     <td class="px-4 py-3 text-center bg-gray-50">
                         {{if .TotalNotSet}}
                         <span class="text-gray-600 font-bold text-lg">{{fmtF .TotalNotSet}}</span>
@@ -679,7 +730,7 @@
                         {{index $.T "activity.employee"}}
                     </th>
                     {{range $days}}
-                    <th title="{{.Date}}" class="px-1 py-2 text-center text-[10px] font-medium border-b border-gray-200 min-w-[32px] {{if or .IsWeekend .IsHoliday}}bg-gray-200 text-gray-400{{else}}text-gray-500{{end}}">
+                    <th title="{{.Date}}{{if .IsHoliday}} — {{.HolidayName}}{{end}}" class="px-1 py-2 text-center text-[10px] font-medium border-b border-gray-200 min-w-[32px] {{if or .IsWeekend (and .IsHoliday (not .HolidayAllowImputed))}}bg-gray-200 text-gray-400{{else if .IsHoliday}}bg-slate-100 text-gray-500{{else}}text-gray-500{{end}}">
                         <div>{{index $.T (printf "cal.day.%d" .DayIndex)}}</div>
                         <div class="font-bold">{{.Day}}</div>
                     </th>
@@ -697,37 +748,45 @@
                         {{displayName .User.Name}}
                     </td>
                     {{range $days}}
-                    <td class="px-0 py-1 text-center {{if or .IsWeekend .IsHoliday}}bg-gray-200{{end}}">
-                        {{if not .IsWeekend}}{{if not .IsHoliday}}
-                            {{if $userPresences}}
-                                {{$fullSid := presenceHalf $userPresences .Date "full"}}
-                                {{$amSid   := presenceHalf $userPresences .Date "AM"}}
-                                {{$pmSid   := presenceHalf $userPresences .Date "PM"}}
-                                {{$fullSidColor := statusColor $allStatuses $fullSid}}
-                                {{$amSidColor := statusColor $allStatuses $amSid}}
-                                {{$pmSidColor := statusColor $allStatuses $pmSid}}
-                                {{$fullSidBillable := statusBillable $allStatuses $fullSid}}
-                                {{$amSidBillable := statusBillable $allStatuses $amSid}}
-                                {{$pmSidBillable := statusBillable $allStatuses $pmSid}}
-                                {{if $fullSid}}
-                                <div class="mx-auto h-5 w-5 rounded flex items-center justify-center text-white text-[8px] font-bold leading-none" {{safeStyle "background-color" $fullSidColor}} title="{{statusName $allStatuses $fullSid}}">{{if $fullSidBillable}}1{{end}}</div>
-                                {{else if or $amSid $pmSid}}
-                                {{$amBg := "#e5e7eb"}}{{if $amSid}}{{$amBg = $amSidColor}}{{end}}
-                                {{$pmBg := "#e5e7eb"}}{{if $pmSid}}{{$pmBg = $pmSidColor}}{{end}}
-                                <div class="mx-auto h-5 w-5 rounded overflow-hidden flex flex-col">
-                                    <div class="flex-1 flex items-center justify-center text-white text-[7px] font-bold leading-none" {{safeStyle "background-color" $amBg}}
-                                         title="AM{{if $amSid}}: {{statusName $allStatuses $amSid}}{{end}}">{{if $amSid}}{{if $amSidBillable}}½{{end}}{{end}}</div>
-                                    <div class="flex-1 flex items-center justify-center text-white text-[7px] font-bold leading-none" {{safeStyle "background-color" $pmBg}}
-                                         title="PM{{if $pmSid}}: {{statusName $allStatuses $pmSid}}{{end}}">{{if $pmSid}}{{if $pmSidBillable}}½{{end}}{{end}}</div>
-                                </div>
-                                {{else}}
-                                <span class="text-gray-300">·</span>
-                                {{end}}
+                    {{$uHol := userDayHoliday $userHolidayMap $stat.User.ID .Date}}
+                    {{$isUserHoliday := false}}{{$holName := ""}}{{$holAllowImputed := false}}
+                    {{if $uHol}}{{$isUserHoliday = true}}{{$holName = $uHol.Name}}{{$holAllowImputed = $uHol.AllowImputed}}{{else if and (not $userHolidayMap) .IsHoliday}}{{$isUserHoliday = true}}{{$holName = .HolidayName}}{{$holAllowImputed = .HolidayAllowImputed}}{{end}}
+                    {{if .IsWeekend}}
+                    <td class="px-0 py-1 text-center bg-gray-200"></td>
+                    {{else}}
+                        {{$fullSid := presenceHalf $userPresences .Date "full"}}
+                        {{$amSid := presenceHalf $userPresences .Date "AM"}}
+                        {{$pmSid := presenceHalf $userPresences .Date "PM"}}
+                        {{$hasPresence := or (gt $fullSid 0) (gt $amSid 0) (gt $pmSid 0)}}
+                        {{if $hasPresence}}
+                        <td class="px-0 py-1 text-center {{if $isUserHoliday}}bg-slate-100{{end}}" {{if $holName}}title="{{$holName}}"{{end}}>
+                            {{if $fullSid}}
+                            {{$fullSidColor := statusColor $allStatuses $fullSid}}
+                            {{$fullSidBillable := statusBillable $allStatuses $fullSid}}
+                            <div class="mx-auto h-5 w-5 rounded flex items-center justify-center text-white text-[8px] font-bold leading-none" {{safeStyle "background-color" $fullSidColor}} title="{{statusName $allStatuses $fullSid}}{{if $holName}} ({{$holName}}){{end}}">{{if $fullSidBillable}}1{{end}}</div>
                             {{else}}
-                            <span class="text-gray-300">·</span>
+                            {{$amSidColor := statusColor $allStatuses $amSid}}
+                            {{$pmSidColor := statusColor $allStatuses $pmSid}}
+                            {{$amSidBillable := statusBillable $allStatuses $amSid}}
+                            {{$pmSidBillable := statusBillable $allStatuses $pmSid}}
+                            {{$amBg := "#e5e7eb"}}{{if $amSid}}{{$amBg = $amSidColor}}{{end}}
+                            {{$pmBg := "#e5e7eb"}}{{if $pmSid}}{{$pmBg = $pmSidColor}}{{end}}
+                            <div class="mx-auto h-5 w-5 rounded overflow-hidden flex flex-col">
+                                <div class="flex-1 flex items-center justify-center text-white text-[7px] font-bold leading-none" {{safeStyle "background-color" $amBg}} title="AM{{if $amSid}}: {{statusName $allStatuses $amSid}}{{end}}{{if $holName}} ({{$holName}}){{end}}">{{if $amSid}}{{if $amSidBillable}}½{{end}}{{end}}</div>
+                                <div class="flex-1 flex items-center justify-center text-white text-[7px] font-bold leading-none" {{safeStyle "background-color" $pmBg}} title="PM{{if $pmSid}}: {{statusName $allStatuses $pmSid}}{{end}}{{if $holName}} ({{$holName}}){{end}}">{{if $pmSid}}{{if $pmSidBillable}}½{{end}}{{end}}</div>
+                            </div>
                             {{end}}
-                        {{end}}{{end}}
-                    </td>
+                        </td>
+                        {{else if and $isUserHoliday (not $holAllowImputed)}}
+                        <td class="px-0 py-1 text-center bg-slate-200/80" title="{{$holName}}">
+                            <span class="inline-flex items-center justify-center h-5 w-5 rounded bg-slate-300/90 text-slate-700 text-[8px] font-bold mx-auto" title="{{$holName}}">{{index $.T "activity.holiday_abbr"}}</span>
+                        </td>
+                        {{else}}
+                        <td class="px-0 py-1 text-center {{if $isUserHoliday}}bg-slate-100/70{{end}}" {{if $holName}}title="{{$holName}}"{{end}}>
+                            <span class="text-gray-300">·</span>
+                        </td>
+                        {{end}}
+                    {{end}}
                     {{end}}
                     <td class="px-3 py-1.5 text-center border-l border-gray-200 bg-green-50 font-bold text-green-700">
                         {{fmtF .BillableDays}}
@@ -741,8 +800,8 @@
                         {{index $.T "activity.total_billable_row"}}
                     </td>
                     {{range $days}}
-                    <td class="px-0 py-1 text-center {{if or .IsWeekend .IsHoliday}}bg-gray-200{{end}}">
-                        {{if not .IsWeekend}}{{if not .IsHoliday}}
+                    <td class="px-0 py-1 text-center {{if or .IsWeekend (and .IsHoliday (not .HolidayAllowImputed))}}bg-gray-200{{end}}">
+                        {{if not .IsWeekend}}{{if or (not .IsHoliday) .HolidayAllowImputed}}
                         {{$bF := getStrCountF $dayBillable .Date}}
                         {{if $bF}}
                         <span class="inline-flex items-center justify-center h-5 w-5 rounded bg-green-500 text-white text-[9px] font-bold mx-auto">{{fmtF $bF}}</span>
@@ -761,8 +820,8 @@
                         {{index $.T "activity.on_site_ratio"}}
                     </td>
                     {{range $days}}
-                    <td class="px-0 py-1 text-center {{if or .IsWeekend .IsHoliday}}bg-gray-200{{end}}">
-                        {{if not .IsWeekend}}{{if not .IsHoliday}}
+                    <td class="px-0 py-1 text-center {{if or .IsWeekend (and .IsHoliday (not .HolidayAllowImputed))}}bg-gray-200{{end}}">
+                        {{if not .IsWeekend}}{{if or (not .IsHoliday) .HolidayAllowImputed}}
                         {{$bF := getStrCountF $dayBillable .Date}}
                         {{if $bF}}
                         <span class="text-[9px] font-medium text-blue-600">{{percentF (getStrCountF $dayOnSite .Date) $bF}}%</span>

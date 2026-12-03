@@ -11,10 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/matoy/mypresence/internal/i18n"
 	"github.com/matoy/mypresence/internal/models"
 )
 
-func renderAdminActivityContent(t *testing.T, pageData map[string]interface{}) string {
+func renderAdminActivityContentWithT(t *testing.T, pageData map[string]interface{}, tr map[string]string) string {
 	t.Helper()
 
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -36,7 +37,7 @@ func renderAdminActivityContent(t *testing.T, pageData map[string]interface{}) s
 
 	root := models.PageData{
 		Data: pageData,
-		T:    map[string]string{},
+		T:    tr,
 	}
 
 	var out bytes.Buffer
@@ -44,6 +45,10 @@ func renderAdminActivityContent(t *testing.T, pageData map[string]interface{}) s
 		t.Fatalf("execute admin_activity content template: %v", err)
 	}
 	return out.String()
+}
+
+func renderAdminActivityContent(t *testing.T, pageData map[string]interface{}) string {
+	return renderAdminActivityContentWithT(t, pageData, map[string]string{})
 }
 
 func baseActivityPageData() map[string]interface{} {
@@ -220,6 +225,20 @@ func buildActivityTemplateFuncMap() template.FuncMap {
 				return halves[half]
 			}
 			return 0
+		},
+		"userDayHoliday": func(m map[int64]map[string]models.Holiday, userID int64, date string) *models.Holiday {
+			if m == nil {
+				return nil
+			}
+			byDate, ok := m[userID]
+			if !ok || byDate == nil {
+				return nil
+			}
+			hol, ok := byDate[date]
+			if !ok {
+				return nil
+			}
+			return &hol
 		},
 		"statusColor": func(statuses []models.Status, id int64) string {
 			for _, s := range statuses {
@@ -629,6 +648,123 @@ func TestAdminActivityTemplate_AllTeamsModeRendersDropdownAndGroups(t *testing.T
 	}
 	if !strings.Contains(html, `team-member-row-2`) {
 		t.Errorf("expected empty team B group row in AllTeamsMode")
+	}
+}
+
+func TestAdminActivityTemplate_HolidayColumnOrderingKpiRangeAndDailyCells(t *testing.T) {
+	data := baseActivityPageData()
+	data["ShowExecSummary"] = true
+	data["ExecStatusTotals"] = map[int64]float64{1: 39}
+	data["ExecTotalHolidays"] = 3
+	data["ExecTotalBillable"] = 39.0
+	data["ExecTotalWorkingDays"] = 39.0
+	data["ExecUserCount"] = 2
+	data["TotalHolidays"] = 3
+	data["TotalBillable"] = 39.0
+	data["TotalNotSet"] = 0.0
+	data["TotalWorkingDays"] = 39.0
+	data["WorkingDays"] = 21
+	data["WorkingDaysExcl"] = 21 // Multi-country team where no holiday covers all countries
+	data["MinHolidayCount"] = 1
+	data["MaxHolidayCount"] = 2
+	data["HasStatsHolidayRange"] = true
+	data["ProjectActivityByUser"] = map[int64]float64{1: 100, 2: 100}
+
+	data["Stats"] = []models.UserStats{
+		{
+			User:           models.User{ID: 1, Name: "Alice FR", SiteCountryCode: "FR"},
+			StatusCounts:   map[int64]float64{1: 20},
+			BillableDays:   20,
+			OnSiteDays:     15,
+			WorkingDays:    20,
+			HolidayDays:    1,
+			NotSetDays:     0,
+			HolidayTooltip: "2026-11-11 — Armistice Day",
+		},
+		{
+			User:           models.User{ID: 2, Name: "Karim MA", SiteCountryCode: "MA"},
+			StatusCounts:   map[int64]float64{1: 19},
+			BillableDays:   19,
+			OnSiteDays:     15,
+			WorkingDays:    19,
+			HolidayDays:    2,
+			NotSetDays:     0,
+			HolidayTooltip: "2026-11-06 — Green March\n2026-11-18 — Independence Day",
+		},
+	}
+	data["Days"] = []models.DayInfo{
+		{Day: 6, Date: "2026-11-06", DayIndex: 5, IsWeekend: false, IsHoliday: false},  // MA holiday only
+		{Day: 11, Date: "2026-11-11", DayIndex: 3, IsWeekend: false, IsHoliday: false}, // FR holiday only
+		{Day: 20, Date: "2026-11-20", DayIndex: 5, IsWeekend: false, IsHoliday: true, HolidayName: "Solidarity Day", HolidayAllowImputed: true},
+		{Day: 23, Date: "2026-11-23", DayIndex: 1, IsWeekend: false, IsHoliday: false}, // Genuine missing day for Alice (example cell)
+	}
+	data["PresenceMap"] = map[int64]map[string]map[string]int64{
+		1: {
+			"2026-11-06": {"full": 1},
+			"2026-11-20": {"full": 1}, // Declared on imputable holiday
+		},
+		2: {
+			"2026-11-11": {"full": 1},
+		},
+	}
+	data["UserHolidayMap"] = map[int64]map[string]models.Holiday{
+		1: {
+			"2026-11-11": {Date: "2026-11-11", Name: "Armistice Day", AllowImputed: false},
+			"2026-11-20": {Date: "2026-11-20", Name: "Solidarity Day", AllowImputed: true},
+		},
+		2: {
+			"2026-11-06": {Date: "2026-11-06", Name: "Green March", AllowImputed: false},
+			"2026-11-18": {Date: "2026-11-18", Name: "Independence Day", AllowImputed: false},
+			"2026-11-20": {Date: "2026-11-20", Name: "Solidarity Day", AllowImputed: true},
+		},
+	}
+
+	tr := i18n.T("en")
+	html := renderAdminActivityContentWithT(t, data, tr)
+
+	// Verify Public holidays header sits directly before Not set in both exec and team summary tables
+	execStart := strings.Index(html, `id="exec-summary-table"`)
+	execEnd := strings.Index(html[execStart:], `</table>`) + execStart
+	execHTML := html[execStart:execEnd]
+	holIdx := strings.Index(execHTML, tr["activity.holidays_col"])
+	notSetIdx := strings.Index(execHTML, tr["activity.not_set"])
+	if holIdx < 0 || notSetIdx < 0 || holIdx >= notSetIdx {
+		t.Fatalf("expected %q before %q in exec summary table", tr["activity.holidays_col"], tr["activity.not_set"])
+	}
+
+	sumStart := strings.Index(html, `id="summary-table"`)
+	sumEnd := strings.Index(html[sumStart:], `</table>`) + sumStart
+	sumHTML := html[sumStart:sumEnd]
+	sHolIdx := strings.Index(sumHTML, tr["activity.holidays_col"])
+	sNotSetIdx := strings.Index(sumHTML, tr["activity.not_set"])
+	if sHolIdx < 0 || sNotSetIdx < 0 || sHolIdx >= sNotSetIdx {
+		t.Fatalf("expected %q before %q in summary table", tr["activity.holidays_col"], tr["activity.not_set"])
+	}
+
+	// KPI multi-country range
+	if !strings.Contains(html, "(1&ndash;2 "+tr["activity.holiday_p"]+")") {
+		t.Errorf("expected multi-country holiday range in KPI card")
+	}
+
+	// Both Alice (20/20) and Karim (19/19) get 100% Working Rate and 🚀 despite team WorkingDaysExcl=21
+	if c := strings.Count(sumHTML, `title="Goal achieved"`); c != 2 {
+		t.Errorf("expected 2 rocket markers for both FR and MA users, got %d", c)
+	}
+	if !strings.Contains(sumHTML, `title="2026-11-11 — Armistice Day"`) {
+		t.Errorf("expected holiday tooltip on FR row")
+	}
+
+	// Daily Breakdown: PH badge for FR (Armistice Day) and MA (Green March), plus presence on allow_imputed holiday
+	dailyStart := strings.Index(html, `id="daily-table"`)
+	dailyHTML := html[dailyStart:]
+	if c := strings.Count(dailyHTML, ">"+tr["activity.holiday_abbr"]+"</span>"); c != 2 {
+		t.Errorf("expected 2 PH badges (one for Alice on 11-11, one for Karim on 11-06), got %d", c)
+	}
+	if !strings.Contains(dailyHTML, `title="Armistice Day"`) || !strings.Contains(dailyHTML, `title="Green March"`) {
+		t.Errorf("expected individual holiday titles in daily breakdown cells")
+	}
+	if !strings.Contains(dailyHTML, `On Site (Solidarity Day)`) {
+		t.Errorf("expected declared presence on imputable holiday to include holiday name in tooltip")
 	}
 }
 

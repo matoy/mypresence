@@ -188,11 +188,18 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	}
 	showDailyBreakdown := domainID == 0 && !allTeamsMode
 
-	totalBillable, totalSetDays, statusTotals := computeStatusTotals(stats)
+	totalBillable, _, statusTotals := computeStatusTotals(stats)
 
 	// Load holidays once for [startDate, endDate] and derive per-team / per-user calendars in memory.
 	periodHolidays, _ := h.DB.GetHolidaysInRange(startDate, endDate)
 	cal := newPeriodCalendar(startDate, endDate, periodHolidays)
+
+	totalHolidays, totalWorkingDays, totalNotSet, minHol, maxHol := enrichStatsWithCalendar(stats, cal)
+	if domainID > 0 || allTeamsMode {
+		for _, s := range stats {
+			statsByUserID[s.User.ID] = s
+		}
+	}
 
 	holidayMap := make(map[string]models.Holiday)
 	var singleTeamHolidayMap map[string]models.Holiday
@@ -289,16 +296,17 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Compute total expected working days summed accurately across each user's country holidays (cached per country).
-	totalWorkingDays := 0.0
+	// Compute per-user YTD billable lookup key slice
 	statUserIDs := make([]int64, len(stats))
 	for i, s := range stats {
 		statUserIDs[i] = s.User.ID
-		totalWorkingDays += float64(cal.userWorkingDays(s.User.SiteCountryCode))
 	}
-	totalNotSet := totalWorkingDays - totalSetDays
-	if totalNotSet < 0 {
-		totalNotSet = 0
+	userHolidayMap := make(map[int64]map[string]models.Holiday)
+	if showDailyBreakdown {
+		userHolidayMap = make(map[int64]map[string]models.Holiday, len(stats))
+		for _, s := range stats {
+			userHolidayMap[s.User.ID] = cal.infoForCountry(s.User.SiteCountryCode).dateMap
+		}
 	}
 
 	// Per-day billable / on-site counts for daily breakdown footer
@@ -321,7 +329,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 	showExecSummary := currentUser != nil && currentUser.HasRole(models.RoleActivityViewer)
 	execStatusTotals := make(map[int64]float64)
 	var execTotalBillable, execTotalOnSite, execTotalNotSet, execTotalWorkingDays, execProjectActivityPct float64
-	var execUserCount int
+	var execTotalHolidays, execUserCount int
 	if showExecSummary && len(allTeams) > 0 {
 		if (domainID > 0 || allTeamsMode) && sameTeamIDSet(scopedTeams, allTeams) {
 			execStatusTotals = statusTotals
@@ -329,9 +337,10 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 			execTotalOnSite = totalOnSite
 			execTotalNotSet = totalNotSet
 			execTotalWorkingDays = totalWorkingDays
+			execTotalHolidays = totalHolidays
 			execUserCount = len(stats)
 		} else {
-			execStatusTotals, execTotalBillable, execTotalOnSite, execTotalNotSet, execTotalWorkingDays, execProjectActivityPct, execUserCount =
+			execStatusTotals, execTotalBillable, execTotalOnSite, execTotalNotSet, execTotalWorkingDays, execTotalHolidays, execProjectActivityPct, execUserCount =
 				h.computeExecSummary(allTeams, startDate, endDate, monthKeys, siteFilter, statuses, cal, showProjectActivity)
 		}
 	}
@@ -398,16 +407,16 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 			tWorkingDaysExcl := tWorkingDays - tHolidayCount
 
 			tTotalWorkingDays := 0.0
+			tTotalHolidays := 0
+			tTotalNotSet := 0.0
 			tTotalOnSite := 0.0
 			tYTDBillable := 0.0
 			for _, s := range tStats {
-				tTotalWorkingDays += float64(cal.userWorkingDays(s.User.SiteCountryCode))
+				tTotalWorkingDays += float64(s.WorkingDays)
+				tTotalHolidays += s.HolidayDays
+				tTotalNotSet += s.NotSetDays
 				tTotalOnSite += s.OnSiteDays
 				tYTDBillable += ytdBillableByUser[s.User.ID]
-			}
-			tTotalNotSet := tTotalWorkingDays - tSetDays
-			if tTotalNotSet < 0 {
-				tTotalNotSet = 0
 			}
 
 			domainTeamGroups = append(domainTeamGroups, DomainTeamGroup{
@@ -417,6 +426,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 				TotalBillable:    tBillable,
 				TotalOnSite:      tTotalOnSite,
 				TotalSetDays:     tSetDays,
+				TotalHolidays:    tTotalHolidays,
 				TotalNotSet:      tTotalNotSet,
 				TotalWorkingDays: tTotalWorkingDays,
 				WorkingDaysExcl:  tWorkingDaysExcl,
@@ -465,12 +475,17 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		"PeriodEndYear":          periodEndYear,
 		"ViewMode":               viewMode,
 		"TotalBillable":          totalBillable,
+		"TotalHolidays":          totalHolidays,
 		"TotalNotSet":            totalNotSet,
 		"TotalOnSite":            totalOnSite,
 		"TotalWorkingDays":       totalWorkingDays,
 		"WorkingDays":            workingDays,
 		"WorkingDaysExcl":        workingDaysExcluded,
 		"HolidayCount":           holidayCount,
+		"MinHolidayCount":        minHol,
+		"MaxHolidayCount":        maxHol,
+		"HasStatsHolidayRange":   len(stats) > 0,
+		"UserHolidayMap":         userHolidayMap,
 		"DayBillable":            dayBillable,
 		"DayOnSite":              dayOnSite,
 		"StatusTotals":           statusTotals,
@@ -484,6 +499,7 @@ func (h *ActivityHandler) ActivityPage(w http.ResponseWriter, r *http.Request) {
 		"ShowExecSummary":        showExecSummary,
 		"ExecStatusTotals":       execStatusTotals,
 		"ExecTotalBillable":      execTotalBillable,
+		"ExecTotalHolidays":      execTotalHolidays,
 		"ExecTotalOnSite":        execTotalOnSite,
 		"ExecTotalNotSet":        execTotalNotSet,
 		"ExecTotalWorkingDays":   execTotalWorkingDays,
@@ -512,6 +528,7 @@ type DomainTeamGroup struct {
 	TotalBillable    float64
 	TotalOnSite      float64
 	TotalSetDays     float64
+	TotalHolidays    int
 	TotalNotSet      float64
 	TotalWorkingDays float64
 	WorkingDaysExcl  int
@@ -625,6 +642,10 @@ func (h *ActivityHandler) ActivityAPI(w http.ResponseWriter, r *http.Request) {
 	if siteFilter != "" {
 		stats = filterStatsBySite(stats, siteFilter)
 	}
+
+	periodHolidays, _ := h.DB.GetHolidaysInRange(startDate, endDate)
+	cal := newPeriodCalendar(startDate, endDate, periodHolidays)
+	enrichStatsWithCalendar(stats, cal)
 
 	jsonOK(w, stats)
 }
@@ -842,9 +863,8 @@ func (h *ActivityHandler) computeExecSummary(
 	statuses []models.Status,
 	cal *periodCalendar,
 	includeProjectActivity bool,
-) (statusTotals map[int64]float64, totalBillable, totalOnSite, totalNotSet, totalWorkingDays, projectActivityPct float64, userCount int) {
+) (statusTotals map[int64]float64, totalBillable, totalOnSite, totalNotSet, totalWorkingDays float64, totalHolidays int, projectActivityPct float64, userCount int) {
 	statusTotals = make(map[int64]float64)
-	totalSetDays := 0.0
 	totalProjectDeclared := 0.0
 
 	teamIDs := collectTeamIDs(allTeams)
@@ -859,6 +879,7 @@ func (h *ActivityHandler) computeExecSummary(
 	if siteFilter != "" {
 		stats = filterStatsBySite(stats, siteFilter)
 	}
+	totalHolidays, totalWorkingDays, totalNotSet, _, _ = enrichStatsWithCalendar(stats, cal)
 	seenUserIDs := make([]int64, 0, len(stats))
 	for _, s := range stats {
 		userCount++
@@ -867,9 +888,7 @@ func (h *ActivityHandler) computeExecSummary(
 		totalOnSite += s.OnSiteDays
 		for sid, count := range s.StatusCounts {
 			statusTotals[sid] += count
-			totalSetDays += count
 		}
-		totalWorkingDays += float64(cal.userWorkingDays(s.User.SiteCountryCode))
 	}
 
 	if includeProjectActivity && !h.DisableProjects && len(seenUserIDs) > 0 && len(monthKeys) > 0 {
@@ -882,30 +901,35 @@ func (h *ActivityHandler) computeExecSummary(
 		}
 	}
 
-	totalNotSet = totalWorkingDays - totalSetDays
-	if totalNotSet < 0 {
-		totalNotSet = 0
-	}
 	if totalBillable > 0 {
 		projectActivityPct = (totalProjectDeclared / totalBillable) * 100.0
 	}
 	return
 }
 
+// countryHolidayInfo caches per-country working days, non-imputable holiday count,
+// tooltip summary, and weekday holiday date lookup for a period.
+type countryHolidayInfo struct {
+	workingDays int
+	holidayDays int
+	tooltip     string
+	dateMap     map[string]models.Holiday
+}
+
 // periodCalendar caches weekdays and per-country non-imputable holiday deductions
 // across [startDate, endDate] so hundreds of users never repeat date formatting or SQL queries.
 type periodCalendar struct {
-	totalWeekdays        int
-	weekdaySet           map[string]bool
-	holidays             []models.Holiday
-	userWorkingByCountry map[string]int
+	totalWeekdays int
+	weekdaySet    map[string]bool
+	holidays      []models.Holiday
+	countryInfo   map[string]*countryHolidayInfo
 }
 
 func newPeriodCalendar(startDate, endDate string, holidays []models.Holiday) *periodCalendar {
 	cal := &periodCalendar{
-		weekdaySet:           make(map[string]bool),
-		holidays:             holidays,
-		userWorkingByCountry: make(map[string]int),
+		weekdaySet:  make(map[string]bool),
+		holidays:    holidays,
+		countryInfo: make(map[string]*countryHolidayInfo),
 	}
 	start, errStart := time.Parse("2006-01-02", startDate)
 	end, errEnd := time.Parse("2006-01-02", endDate)
@@ -920,22 +944,86 @@ func newPeriodCalendar(startDate, endDate string, holidays []models.Holiday) *pe
 	return cal
 }
 
-func (c *periodCalendar) userWorkingDays(country string) int {
+func (c *periodCalendar) infoForCountry(country string) *countryHolidayInfo {
 	key := strings.ToUpper(strings.TrimSpace(country))
-	if v, ok := c.userWorkingByCountry[key]; ok {
-		return v
+	if info, ok := c.countryInfo[key]; ok {
+		return info
 	}
-	holCount := 0
-	var lastNonImputed string
+	dateMap := make(map[string]models.Holiday)
 	for _, h := range c.holidays {
-		if !h.AllowImputed && c.weekdaySet[h.Date] && h.Date != lastNonImputed && models.UserMatchesHoliday(key, h) {
-			holCount++
-			lastNonImputed = h.Date
+		if !c.weekdaySet[h.Date] || !models.UserMatchesHoliday(key, h) {
+			continue
+		}
+		if existing, ok := dateMap[h.Date]; !ok || (existing.AllowImputed && !h.AllowImputed) {
+			dateMap[h.Date] = h
 		}
 	}
-	v := c.totalWeekdays - holCount
-	c.userWorkingByCountry[key] = v
-	return v
+	var nonImputedDates []string
+	for d, h := range dateMap {
+		if !h.AllowImputed {
+			nonImputedDates = append(nonImputedDates, d)
+		}
+	}
+	sort.Strings(nonImputedDates)
+	var lines []string
+	for _, d := range nonImputedDates {
+		if name := strings.TrimSpace(dateMap[d].Name); name != "" {
+			lines = append(lines, d+" — "+name)
+		} else {
+			lines = append(lines, d)
+		}
+	}
+	holDays := len(nonImputedDates)
+	workingDays := c.totalWeekdays - holDays
+	if workingDays < 0 {
+		workingDays = 0
+	}
+	info := &countryHolidayInfo{
+		workingDays: workingDays,
+		holidayDays: holDays,
+		tooltip:     strings.Join(lines, "\n"),
+		dateMap:     dateMap,
+	}
+	c.countryInfo[key] = info
+	return info
+}
+
+func (c *periodCalendar) userWorkingDays(country string) int {
+	return c.infoForCountry(country).workingDays
+}
+
+// enrichStatsWithCalendar populates WorkingDays, HolidayDays, NotSetDays, and
+// HolidayTooltip on each UserStats item using each user's country holidays.
+func enrichStatsWithCalendar(stats []models.UserStats, cal *periodCalendar) (totalHolidays int, totalWorkingDays, totalNotSet float64, minHol, maxHol int) {
+	if len(stats) == 0 {
+		return 0, 0, 0, 0, 0
+	}
+	for i := range stats {
+		info := cal.infoForCountry(stats[i].User.SiteCountryCode)
+		setDays := 0.0
+		for _, v := range stats[i].StatusCounts {
+			setDays += v
+		}
+		notSet := float64(info.workingDays) - setDays
+		if notSet < 0 {
+			notSet = 0
+		}
+		stats[i].WorkingDays = info.workingDays
+		stats[i].HolidayDays = info.holidayDays
+		stats[i].NotSetDays = notSet
+		stats[i].HolidayTooltip = info.tooltip
+
+		totalHolidays += info.holidayDays
+		totalWorkingDays += float64(info.workingDays)
+		totalNotSet += notSet
+		if i == 0 || info.holidayDays < minHol {
+			minHol = info.holidayDays
+		}
+		if i == 0 || info.holidayDays > maxHol {
+			maxHol = info.holidayDays
+		}
+	}
+	return totalHolidays, totalWorkingDays, totalNotSet, minHol, maxHol
 }
 
 func (c *periodCalendar) teamHolidayMap(countries []string) map[string]models.Holiday {

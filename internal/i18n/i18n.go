@@ -723,6 +723,8 @@ var en = map[string]string{
 	"activity.apply":               "Apply",
 	"activity.reset":               "Current month",
 	"activity.working_days_period": "Working days in period",
+	"activity.holidays_col":        "Public holidays",
+	"activity.holiday_abbr":        "PH",
 
 	// Logs
 	"logs.title":                 "📋 Logs",
@@ -1829,6 +1831,8 @@ var fr = map[string]string{
 	"activity.apply":               "Appliquer",
 	"activity.reset":               "Mois en cours",
 	"activity.working_days_period": "Jours ouvrés sur la période",
+	"activity.holidays_col":        "Jours fériés",
+	"activity.holiday_abbr":        "JF",
 
 	"logs.title":                 "📋 Journaux",
 	"logs.period":                "Période :",
@@ -2931,6 +2935,8 @@ var de = map[string]string{
 	"activity.apply":               "Anwenden",
 	"activity.reset":               "Aktueller Monat",
 	"activity.working_days_period": "Arbeitstage im Zeitraum",
+	"activity.holidays_col":        "Feiertage",
+	"activity.holiday_abbr":        "FT",
 
 	"logs.title":                 "📋 Protokolle",
 	"logs.period":                "Zeitraum:",
@@ -4033,6 +4039,8 @@ var es = map[string]string{
 	"activity.apply":               "Aplicar",
 	"activity.reset":               "Mes actual",
 	"activity.working_days_period": "Días laborables en el período",
+	"activity.holidays_col":        "Festivos",
+	"activity.holiday_abbr":        "FE",
 
 	"logs.title":                 "📋 Registros",
 	"logs.period":                "Período:",
@@ -5142,6 +5150,8 @@ var it = map[string]string{
 	"activity.apply":               "Applica",
 	"activity.reset":               "Mese corrente",
 	"activity.working_days_period": "Giorni lavorativi nel periodo",
+	"activity.holidays_col":        "Festività",
+	"activity.holiday_abbr":        "FS",
 
 	// Logs
 	"logs.title":                 "📋 Log",
