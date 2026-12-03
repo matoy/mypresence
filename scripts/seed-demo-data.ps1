@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # seed-demo-data.ps1  —  populates myPresence with demo data
 # Fully self-contained: works on a fresh container with only
 # the built-in admin/admin account.
@@ -32,8 +32,8 @@ $m1 = $Now.AddMonths(-1)   # last month
 $m2 = $Now.AddMonths(-2)   # detailed-pattern month
 $m3 = $Now.AddMonths(-3)   # simple-pattern month
 # Helper: last day of a given month
-function Last-Day ($year, $month) { [DateTime]::new($year, $month, [DateTime]::DaysInMonth($year, $month)).ToString("yyyy-MM-dd") }
-function First-Day ($year, $month) { "$year-$('{0:D2}' -f $month)-01" }
+function Get-LastDay ($year, $month) { [DateTime]::new($year, $month, [DateTime]::DaysInMonth($year, $month)).ToString("yyyy-MM-dd") }
+function Get-FirstDay ($year, $month) { "$year-$('{0:D2}' -f $month)-01" }
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 function PostJSON ($url, $obj) {
@@ -58,10 +58,10 @@ function Get-Weekdays ($year, $month) {
     }
     return $days
 }
-function LoginAs ($email, $password) {
+function LoginAs ([hashtable]$account) {
     $wr = [System.Net.WebRequest]::Create("$Base/login")
     $wr.Method = "POST"; $wr.ContentType = "application/x-www-form-urlencoded"; $wr.AllowAutoRedirect = $false
-    $bd = [System.Text.Encoding]::UTF8.GetBytes("username=$email&password=$password")
+    $bd = [System.Text.Encoding]::UTF8.GetBytes("username=$($account.email)&password=$($account.password)")
     $wr.ContentLength = $bd.Length; $st = $wr.GetRequestStream(); $st.Write($bd, 0, $bd.Length); $st.Close()
     try { $re = $wr.GetResponse() } catch { $re = $_.Exception.Response }
     $c = (($re.Headers["Set-Cookie"]) -split ";")[0]
@@ -281,7 +281,7 @@ function New-FloorplanPNG {
 }
 
 # Helper: upload image bytes as multipart/form-data (with CSRF token)
-function Upload-FloorplanImage ($fpId, [byte[]]$imgBytes, [string]$filename = "floorplan.jpg", [string]$mime = "image/jpeg") {
+function Send-FloorplanImage ($fpId, [byte[]]$imgBytes, [string]$filename = "floorplan.jpg", [string]$mime = "image/jpeg") {
     $csrfToken = ""
     try {
         $fpPage = Invoke-WebRequest "$Base/admin/floorplans" -Headers @{ Cookie = $sc } -UseBasicParsing -ErrorAction Stop
@@ -333,12 +333,12 @@ if ($fpID -eq 0) {
         $localImg = Join-Path $PSScriptRoot "demo-floorplan.jpg"
         if (Test-Path $localImg) {
             Write-Host "  Using local image: $localImg"
-            Upload-FloorplanImage $fpID ([System.IO.File]::ReadAllBytes($localImg)) "demo-floorplan.jpg" "image/jpeg"
+            Send-FloorplanImage $fpID ([System.IO.File]::ReadAllBytes($localImg)) "demo-floorplan.jpg" "image/jpeg"
         }
         else {
             Write-Host "  No demo-floorplan.jpg found — generating placeholder image"
             Write-Host "  (Save the floor plan image as scripts\demo-floorplan.jpg for a realistic plan)"
-            try { Upload-FloorplanImage $fpID (New-FloorplanPNG) "floorplan.png" "image/png" }
+            try { Send-FloorplanImage $fpID (New-FloorplanPNG) "floorplan.png" "image/png" }
             catch { Write-Warning "  Could not generate floor plan image: $_" }
         }
 
@@ -623,7 +623,7 @@ Write-Host "`nSeeding $($m2.ToString('MMMM yyyy')) and $($m1.ToString('MMMM yyyy
 # $remoteExtra: additional day-of-week that is remote (empty string = none)
 # $specials: list of @{idx=N; st=statusId}  (negative idx = offset from end of working-day list)
 # Returns non-billable dates (LEAVE / SICK / TRAINING) for that month.
-function Seed-DetailedMonth ([int]$year, [int]$month, [int]$uid, [string]$countryCode, [string]$remoteExtra, [array]$specials) {
+function Initialize-DetailedMonth ([int]$year, [int]$month, [int]$uid, [string]$countryCode, [string]$remoteExtra, [array]$specials) {
     $days = Get-WorkingDays $year $month $countryCode
     $n = $days.Count
     $spec = @{}
@@ -665,8 +665,8 @@ $detailedProfiles = @(
 )
 foreach ($prof in $detailedProfiles) {
     $cc = Get-UserCountry $prof.uid
-    $null = Seed-DetailedMonth $m2.Year $m2.Month $prof.uid $cc $prof.extra $prof.m2
-    $nb1  = Seed-DetailedMonth $m1.Year $m1.Month $prof.uid $cc $prof.extra $prof.m1
+    $null = Initialize-DetailedMonth $m2.Year $m2.Month $prof.uid $cc $prof.extra $prof.m2
+    $nb1  = Initialize-DetailedMonth $m1.Year $m1.Month $prof.uid $cc $prof.extra $prof.m1
     $m1NonBillable[$prof.uid] = $nb1
     Write-Host "  $($prof.key) [$cc]"
 }
@@ -740,7 +740,7 @@ $fpBookings = @(
 foreach ($fb in $fpBookings) {
     $uCreds = $userCreds[$fb.user]
     if (-not $uCreds) { continue }
-    $uh = LoginAs $uCreds.email $uCreds.password
+    $uh = LoginAs $uCreds
     $payload = @{ seat_id = [int]$fb.seat; date = $fpDate; half = "full"; guest_name = $fb.guest }
     $body = $payload | ConvertTo-Json -Compress
     try {
@@ -773,15 +773,15 @@ try {
 catch { Write-Warning "  Could not pre-load existing projects" }
 
 # Project dates are relative to the current year / month
-$yearStart  = First-Day $CurYear 1
-$yearEnd    = Last-Day  $CurYear 12
-$m1End      = Last-Day  $m1.Year $m1.Month
-$m2Start    = First-Day $m2.Year $m2.Month
-$campStart  = First-Day $m3.Year $m3.Month
-$betaEnd    = Last-Day  $Now.AddMonths(3).Year $Now.AddMonths(3).Month
-$migrEnd    = Last-Day  $Now.AddMonths(2).Year $Now.AddMonths(2).Month
-$uxqaEnd    = Last-Day  $Now.AddMonths(1).Year $Now.AddMonths(1).Month
-$hrxpStart  = First-Day $Now.AddMonths(-5).Year $Now.AddMonths(-5).Month
+$yearStart  = Get-FirstDay $CurYear 1
+$yearEnd    = Get-LastDay  $CurYear 12
+$m1End      = Get-LastDay  $m1.Year $m1.Month
+$m2Start    = Get-FirstDay $m2.Year $m2.Month
+$campStart  = Get-FirstDay $m3.Year $m3.Month
+$betaEnd    = Get-LastDay  $Now.AddMonths(3).Year $Now.AddMonths(3).Month
+$migrEnd    = Get-LastDay  $Now.AddMonths(2).Year $Now.AddMonths(2).Month
+$uxqaEnd    = Get-LastDay  $Now.AddMonths(1).Year $Now.AddMonths(1).Month
+$hrxpStart  = Get-FirstDay $Now.AddMonths(-5).Year $Now.AddMonths(-5).Month
 
 $projectDefs = @(
     # On track
@@ -901,7 +901,7 @@ $seedMonths = @(
 
 foreach ($key in $projectAlloc.Keys) {
     $creds = $userCreds[$key]
-    $headers = LoginAs $creds.email $creds.password
+    $headers = LoginAs $creds
     $userAllocList = $projectAlloc[$key]
     Write-Host "  $key"
     foreach ($ym in $seedMonths) {
@@ -980,7 +980,7 @@ $manualUsers = @(
 )
 foreach ($mu in $manualUsers) {
     $creds = $userCreds[$mu.key]
-    $headers = LoginAs $creds.email $creds.password
+    $headers = LoginAs $creds
     # Skip if already seeded for M-1
     try {
         $existingActs = Invoke-RestMethod "$Base/api/project-activities?year=$($m1.Year)&month=$($m1.Month)" -Headers $headers -ErrorAction SilentlyContinue
@@ -1034,7 +1034,7 @@ foreach ($mu in $manualUsers) {
 # declarations for claire (classic) and iris (manual) so Activity Report shows both seals.
 Write-Host "`nCertifying M-1 declarations..."
 foreach ($k in @("alice", "claire", "emma", "iris")) {
-    $uh = LoginAs $userCreds[$k].email $userCreds[$k].password
+    $uh = LoginAs $userCreds[$k]
     $body = @{ year = [int]$m1.Year; month = [int]$m1.Month } | ConvertTo-Json -Compress
     try {
         Invoke-RestMethod "$Base/api/certify" -Method POST -Headers $uh -Body $body | Out-Null
@@ -1046,7 +1046,7 @@ foreach ($k in @("alice", "claire", "emma", "iris")) {
     }
 }
 foreach ($k in @("claire", "iris")) {
-    $uh = LoginAs $userCreds[$k].email $userCreds[$k].password
+    $uh = LoginAs $userCreds[$k]
     $body = @{ year = [int]$m1.Year; month = [int]$m1.Month } | ConvertTo-Json -Compress
     try {
         Invoke-RestMethod "$Base/api/certify-project" -Method POST -Headers $uh -Body $body | Out-Null
@@ -1072,8 +1072,8 @@ try {
 catch { Write-Warning "  Could not pre-load existing news banners" }
 
 # Dates relative to today
-$curMonthStart = First-Day $Now.Year $Now.Month
-$curMonthEnd = Last-Day  $Now.Year $Now.Month
+$curMonthStart = Get-FirstDay $Now.Year $Now.Month
+$curMonthEnd = Get-LastDay  $Now.Year $Now.Month
 $maintenanceDay = $Now.AddDays(14).ToString("yyyy-MM-dd")
 $recurStart = $Now.ToString("yyyy-MM") + "-20"
 $recurEnd = $Now.ToString("yyyy-MM") + "-25"
