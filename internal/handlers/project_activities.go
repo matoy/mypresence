@@ -182,13 +182,14 @@ func (h *ProjectsHandler) validateActivityRequest(userID int64, date, activityTy
 }
 
 type activityRequestBody struct {
-	Date         string  `json:"date"`
-	ActivityType string  `json:"activity_type"`
-	JiraKey      string  `json:"jira_key"`
-	JiraTitle    string  `json:"jira_title"`
-	JiraDomainCC string  `json:"jira_domain_cc"`
-	Comment      string  `json:"comment"`
-	Percentage   float64 `json:"percentage"`
+	Date          string  `json:"date"`
+	ActivityType  string  `json:"activity_type"`
+	JiraKey       string  `json:"jira_key"`
+	JiraTitle     string  `json:"jira_title"`
+	JiraDomainCC  string  `json:"jira_domain_cc"`
+	JiraIssueType string  `json:"jira_issue_type"`
+	Comment       string  `json:"comment"`
+	Percentage    float64 `json:"percentage"`
 }
 
 // CreateProjectActivity handles POST /api/project-activities.
@@ -213,12 +214,14 @@ func (h *ProjectsHandler) CreateProjectActivity(w http.ResponseWriter, r *http.R
 	jiraKey := req.JiraKey
 	jiraTitle := req.JiraTitle
 	jiraDomainCC := req.JiraDomainCC
+	jiraIssueType := req.JiraIssueType
 	if req.ActivityType != models.ActivityTypeJira {
 		jiraKey = ""
 		jiraTitle = ""
 		jiraDomainCC = ""
+		jiraIssueType = ""
 	}
-	id, err := h.DB.CreateProjectActivityWithDomainCC(user.ID, req.Date, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, req.Comment, req.Percentage)
+	id, err := h.DB.CreateProjectActivityWithMetadata(user.ID, req.Date, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, req.Comment, req.Percentage)
 	if err != nil {
 		slog.Error("project.activity.create", "error", err)
 		metrics.ProjectOpsTotal.WithLabelValues("activity_create", "failure").Inc()
@@ -269,12 +272,14 @@ func (h *ProjectsHandler) UpdateProjectActivity(w http.ResponseWriter, r *http.R
 	jiraKey := req.JiraKey
 	jiraTitle := req.JiraTitle
 	jiraDomainCC := req.JiraDomainCC
+	jiraIssueType := req.JiraIssueType
 	if req.ActivityType != models.ActivityTypeJira {
 		jiraKey = ""
 		jiraTitle = ""
 		jiraDomainCC = ""
+		jiraIssueType = ""
 	}
-	if err := h.DB.UpdateProjectActivityWithDomainCC(id, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, req.Comment, req.Percentage); err != nil {
+	if err := h.DB.UpdateProjectActivityWithMetadata(id, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, req.Comment, req.Percentage); err != nil {
 		slog.Error("project.activity.update", "error", err)
 		metrics.ProjectOpsTotal.WithLabelValues("activity_update", "failure").Inc()
 		jsonError(w, "Server error", http.StatusInternalServerError)
@@ -354,20 +359,23 @@ func (h *ProjectsHandler) SetDayActivities(w http.ResponseWriter, r *http.Reques
 		jiraKey := a.JiraKey
 		jiraTitle := a.JiraTitle
 		jiraDomainCC := a.JiraDomainCC
+		jiraIssueType := a.JiraIssueType
 		if a.ActivityType != models.ActivityTypeJira {
 			jiraKey = ""
 			jiraTitle = ""
 			jiraDomainCC = ""
+			jiraIssueType = ""
 		}
 		toCreate = append(toCreate, models.ProjectActivity{
-			UserID:       user.ID,
-			Date:         req.Date,
-			ActivityType: a.ActivityType,
-			JiraKey:      jiraKey,
-			JiraTitle:    jiraTitle,
-			JiraDomainCC: jiraDomainCC,
-			Comment:      a.Comment,
-			Percentage:   a.Percentage,
+			UserID:        user.ID,
+			Date:          req.Date,
+			ActivityType:  a.ActivityType,
+			JiraKey:       jiraKey,
+			JiraTitle:     jiraTitle,
+			JiraDomainCC:  jiraDomainCC,
+			JiraIssueType: jiraIssueType,
+			Comment:       a.Comment,
+			Percentage:    a.Percentage,
 		})
 	}
 
@@ -769,28 +777,46 @@ func (h *ProjectsHandler) resolveActivitiesReportParams(r *http.Request, current
 
 const jiraDomainCCMissTTL = 10 * time.Minute
 
-func (h *ProjectsHandler) enrichAndBackfillJiraDomainCC(activities []models.ProjectActivity) {
+func (h *ProjectsHandler) isMetadataFieldMissed(cacheKey string, now time.Time) bool {
+	if ts, ok := h.jiraDomainCCMiss.Load(cacheKey); ok {
+		if missedAt, okTime := ts.(time.Time); okTime && now.Sub(missedAt) < jiraDomainCCMissTTL {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.ProjectActivity) {
 	if h.Config == nil || !h.Config.JiraEnabled || len(activities) == 0 {
 		return
 	}
 	now := time.Now()
-	seen := make(map[string]bool)
+	type needFlags struct {
+		dcc       bool
+		issueType bool
+	}
+	needByKey := make(map[string]needFlags)
 	var missingKeys []string
 	for _, a := range activities {
 		if a.ActivityType != models.ActivityTypeJira {
 			continue
 		}
 		k := strings.TrimSpace(a.JiraKey)
-		if k == "" || strings.TrimSpace(a.JiraDomainCC) != "" || seen[k] {
+		if k == "" {
 			continue
 		}
-		if ts, ok := h.jiraDomainCCMiss.Load(k); ok {
-			if missedAt, okTime := ts.(time.Time); okTime && now.Sub(missedAt) < jiraDomainCCMissTTL {
-				continue
-			}
+		wantDCC := strings.TrimSpace(a.JiraDomainCC) == "" && !h.isMetadataFieldMissed(k+"|dcc", now)
+		wantType := strings.TrimSpace(a.JiraIssueType) == "" && !h.isMetadataFieldMissed(k+"|type", now)
+		if !wantDCC && !wantType {
+			continue
 		}
-		seen[k] = true
-		missingKeys = append(missingKeys, k)
+		cur, exists := needByKey[k]
+		if !exists {
+			missingKeys = append(missingKeys, k)
+		}
+		cur.dcc = cur.dcc || wantDCC
+		cur.issueType = cur.issueType || wantType
+		needByKey[k] = cur
 	}
 	if len(missingKeys) == 0 {
 		return
@@ -799,29 +825,51 @@ func (h *ProjectsHandler) enrichAndBackfillJiraDomainCC(activities []models.Proj
 	client := jira.NewClient(h.Config.JiraBaseURL, h.Config.JiraEmail, h.Config.JiraCloudID, h.Config.JiraToken)
 	fetched, err := client.FetchTicketsByKeys(missingKeys)
 	if err != nil {
-		slog.Warn("jira.backfill_domain_cc", "error", err, "keys_count", len(missingKeys))
+		slog.Warn("jira.backfill_metadata", "error", err, "keys_count", len(missingKeys))
 		return
 	}
 
-	toPersist := make(map[string]string)
+	toPersist := make(map[string]models.JiraTicket)
 	for _, k := range missingKeys {
-		if tk, ok := fetched[k]; ok && tk.DomainCC != "" {
-			toPersist[k] = tk.DomainCC
-		} else {
-			h.jiraDomainCCMiss.Store(k, now)
+		flags := needByKey[k]
+		tk, ok := fetched[k]
+		var rec models.JiraTicket
+		hasAny := false
+		if flags.dcc {
+			if ok && strings.TrimSpace(tk.DomainCC) != "" {
+				rec.DomainCC = tk.DomainCC
+				hasAny = true
+			} else {
+				h.jiraDomainCCMiss.Store(k+"|dcc", now)
+			}
+		}
+		if flags.issueType {
+			if ok && strings.TrimSpace(tk.IssueType) != "" {
+				rec.IssueType = tk.IssueType
+				hasAny = true
+			} else {
+				h.jiraDomainCCMiss.Store(k+"|type", now)
+			}
+		}
+		if hasAny {
+			rec.Key = k
+			toPersist[k] = rec
 		}
 	}
 
 	for i := range activities {
-		if activities[i].ActivityType != models.ActivityTypeJira || strings.TrimSpace(activities[i].JiraDomainCC) != "" {
+		if activities[i].ActivityType != models.ActivityTypeJira {
 			continue
 		}
 		tk, ok := fetched[strings.TrimSpace(activities[i].JiraKey)]
 		if !ok {
 			continue
 		}
-		if tk.DomainCC != "" {
+		if strings.TrimSpace(activities[i].JiraDomainCC) == "" && strings.TrimSpace(tk.DomainCC) != "" {
 			activities[i].JiraDomainCC = tk.DomainCC
+		}
+		if strings.TrimSpace(activities[i].JiraIssueType) == "" && strings.TrimSpace(tk.IssueType) != "" {
+			activities[i].JiraIssueType = tk.IssueType
 		}
 		if activities[i].JiraTitle == "" && tk.Title != "" {
 			activities[i].JiraTitle = tk.Title
@@ -829,8 +877,8 @@ func (h *ProjectsHandler) enrichAndBackfillJiraDomainCC(activities []models.Proj
 	}
 
 	if len(toPersist) > 0 && h.DB != nil {
-		if err := h.DB.BackfillJiraDomainCC(toPersist); err != nil {
-			slog.Warn("jira.backfill_domain_cc.db", "error", err)
+		if err := h.DB.BackfillJiraMetadata(toPersist); err != nil {
+			slog.Warn("jira.backfill_metadata.db", "error", err)
 		}
 	}
 }
@@ -847,7 +895,7 @@ func (h *ProjectsHandler) fetchActivitiesForReport(p activitiesReportParams) []m
 	if activities == nil {
 		activities = []models.ProjectActivity{}
 	}
-	h.enrichAndBackfillJiraDomainCC(activities)
+	h.enrichAndBackfillJiraMetadata(activities)
 	return activities
 }
 

@@ -193,7 +193,7 @@
                                 <template x-for="act in d.activities" :key="act._key">
                                     <div class="border border-gray-100 rounded-lg p-2.5 bg-gray-50/80">
                                         <div class="flex flex-wrap items-center gap-2">
-                                            <select x-model="act.activity_type" @change="act.jira_key='';act.jira_title='';act.jira_domain_cc='';act._jiraSearch=''"
+                                            <select x-model="act.activity_type" @change="act.jira_key='';act.jira_title='';act.jira_domain_cc='';act.jira_issue_type='';act._jiraSearch=''"
                                                     :disabled="certified"
                                                     class="px-2 py-1.5 border border-gray-300 rounded-lg text-xs bg-white"
                                                     :class="{'opacity-50 cursor-not-allowed': certified}">
@@ -205,7 +205,7 @@
                                             <div x-show="act.activity_type === 'jira'" class="relative flex-1 min-w-[200px]">
                                                 <input type="text" x-model="act._jiraSearch"
                                                        @focus="act._showJiraList = true"
-                                                       @input="if (act._jiraSearch !== (act.jira_key + (act.jira_title ? ' - ' + act.jira_title : ''))) { act.jira_key = ''; act.jira_title = ''; act.jira_domain_cc = ''; } act._showJiraList = true"
+                                                       @input="if (act._jiraSearch !== (act.jira_key + (act.jira_title ? ' - ' + act.jira_title : ''))) { act.jira_key = ''; act.jira_title = ''; act.jira_domain_cc = ''; act.jira_issue_type = ''; } act._showJiraList = true"
                                                        @blur="setTimeout(() => act._showJiraList = false, 200)"
                                                        placeholder="{{index $.T "projects.manual.jira_placeholder"}}"
                                                        :disabled="certified"
@@ -533,6 +533,7 @@ function projectsManualApp(dates, weights, activitiesByDate, jiraEnabled, requir
             t: a.activity_type || '',
             k: a.jira_key || '',
             d: a.jira_domain_cc || '',
+            it: a.jira_issue_type || '',
             c: (a.comment || '').trim(),
             p: parseFloat(a.percentage) || 0
         })));
@@ -546,6 +547,7 @@ function projectsManualApp(dates, weights, activitiesByDate, jiraEnabled, requir
             jira_key: a.jira_key || '',
             jira_title: a.jira_title || '',
             jira_domain_cc: a.jira_domain_cc || '',
+            jira_issue_type: a.jira_issue_type || '',
             comment: a.comment || '',
             percentage: a.percentage !== undefined ? a.percentage : (defaultPct || 0),
             _key: 'k' + (uid++),
@@ -661,9 +663,15 @@ function projectsManualApp(dates, weights, activitiesByDate, jiraEnabled, requir
                         const wasClean = d._savedSnapshot === activitySnapshot(d.activities);
                         let updated = false;
                         d.activities.forEach(act => {
-                            if (act.activity_type === 'jira' && act.jira_key && !act.jira_domain_cc && byKey[act.jira_key]?.domain_cc) {
-                                act.jira_domain_cc = byKey[act.jira_key].domain_cc;
-                                updated = true;
+                            if (act.activity_type === 'jira' && act.jira_key && byKey[act.jira_key]) {
+                                if (!act.jira_domain_cc && byKey[act.jira_key].domain_cc) {
+                                    act.jira_domain_cc = byKey[act.jira_key].domain_cc;
+                                    updated = true;
+                                }
+                                if (!act.jira_issue_type && byKey[act.jira_key].issue_type) {
+                                    act.jira_issue_type = byKey[act.jira_key].issue_type;
+                                    updated = true;
+                                }
                             }
                         });
                         if (updated && wasClean) {
@@ -685,6 +693,7 @@ function projectsManualApp(dates, weights, activitiesByDate, jiraEnabled, requir
             act.jira_key = tk.key;
             act.jira_title = tk.title;
             act.jira_domain_cc = tk.domain_cc || '';
+            act.jira_issue_type = tk.issue_type || '';
             act._jiraSearch = tk.key + (tk.title ? ' - ' + tk.title : '');
             act._showJiraList = false;
         },
@@ -763,6 +772,7 @@ function projectsManualApp(dates, weights, activitiesByDate, jiraEnabled, requir
                     jira_key: act.activity_type === 'jira' ? act.jira_key : '',
                     jira_title: act.activity_type === 'jira' ? act.jira_title : '',
                     jira_domain_cc: act.activity_type === 'jira' ? (act.jira_domain_cc || '') : '',
+                    jira_issue_type: act.activity_type === 'jira' ? (act.jira_issue_type || '') : '',
                     comment: act.comment,
                     percentage: parseFloat(act.percentage) || 0
                 }))

@@ -65,14 +65,15 @@ func (d *DB) migrateProjects() error {
   user_id        BIGINT NOT NULL,
   date           %s NOT NULL,
   activity_type  %s NOT NULL,
-  jira_key       %s NOT NULL DEFAULT '',
-  jira_title     %s NOT NULL DEFAULT '',
-  jira_domain_cc %s NOT NULL DEFAULT '',
-  comment        %s NOT NULL DEFAULT '',
-  percentage     %s NOT NULL DEFAULT 0,
-  created_at     %s DEFAULT CURRENT_TIMESTAMP,
-  updated_at     %s DEFAULT CURRENT_TIMESTAMP
-`, ai, dl.varcharType(10), dl.varcharType(20), dl.varcharType(32), dl.varcharType(255), dl.varcharType(255), dl.textType(), real_, dt, dt)),
+  jira_key        %s NOT NULL DEFAULT '',
+  jira_title      %s NOT NULL DEFAULT '',
+  jira_domain_cc  %s NOT NULL DEFAULT '',
+  jira_issue_type %s NOT NULL DEFAULT '',
+  comment         %s NOT NULL DEFAULT '',
+  percentage      %s NOT NULL DEFAULT 0,
+  created_at      %s DEFAULT CURRENT_TIMESTAMP,
+  updated_at      %s DEFAULT CURRENT_TIMESTAMP
+`, ai, dl.varcharType(10), dl.varcharType(20), dl.varcharType(32), dl.varcharType(255), dl.varcharType(255), dl.varcharType(255), dl.textType(), real_, dt, dt)),
 	}
 
 	for _, stmt := range stmts {
@@ -86,6 +87,7 @@ func (d *DB) migrateProjects() error {
 	d.projects.Exec(dl.rebind(dl.addColumnIfNotExists("projects", "initial_end_date", dl.varcharType(10)+" NOT NULL DEFAULT ''")))                               //nolint:errcheck
 	d.projects.Exec(`UPDATE projects SET initial_end_date = end_date WHERE initial_end_date = ''`)                                                               //nolint:errcheck
 	d.projects.Exec(dl.rebind(dl.addColumnIfNotExists("project_activities", "jira_domain_cc", dl.varcharType(255)+" NOT NULL DEFAULT ''")))                      //nolint:errcheck
+	d.projects.Exec(dl.rebind(dl.addColumnIfNotExists("project_activities", "jira_issue_type", dl.varcharType(255)+" NOT NULL DEFAULT ''")))                     //nolint:errcheck
 
 	// Secondary indexes for performance
 	_ = d.ensureIndex(d.projects, "idx_project_activities_user_date", "project_activities", "user_id, date")

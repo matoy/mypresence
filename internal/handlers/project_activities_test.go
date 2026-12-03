@@ -903,6 +903,9 @@ func TestAdminProjectsReportTemplate_ActivitiesViewRendersSynthesis(t *testing.T
 		`id="daily-detail-section"`,
 		`id="team-activities-table"`,
 		`id="filter-domain-cc"`,
+		`id="filter-issue-type"`,
+		`id="jira-issue-types-breakdown"`,
+		`colspan="10"`,
 		`sortJiraBy`,
 		`sortCollabBy`,
 		`table-fixed`,
@@ -929,12 +932,12 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. SetDayActivities stores jira_domain_cc for jira and clears it for other
+	// 1. SetDayActivities stores jira_domain_cc and jira_issue_type for jira and clears both for other
 	body := map[string]interface{}{
 		"date": "2026-05-04",
 		"activities": []map[string]interface{}{
-			{"activity_type": models.ActivityTypeJira, "jira_key": "DCC-1", "jira_title": "Story", "jira_domain_cc": "Retail", "percentage": 50.0},
-			{"activity_type": models.ActivityTypeOther, "jira_domain_cc": "ShouldClear", "comment": "Ops", "percentage": 50.0},
+			{"activity_type": models.ActivityTypeJira, "jira_key": "DCC-1", "jira_title": "Story", "jira_domain_cc": "Retail", "jira_issue_type": "Improvement", "percentage": 50.0},
+			{"activity_type": models.ActivityTypeOther, "jira_domain_cc": "ShouldClear", "jira_issue_type": "Bug", "comment": "Ops", "percentage": 50.0},
 		},
 	}
 	b, _ := json.Marshal(body)
@@ -950,17 +953,18 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 	if err != nil || len(acts) != 2 {
 		t.Fatalf("expected 2 activities, got %d err=%v", len(acts), err)
 	}
-	if acts[0].JiraDomainCC != "Retail" || acts[1].JiraDomainCC != "" {
-		t.Errorf("unexpected JiraDomainCC values: %q, %q", acts[0].JiraDomainCC, acts[1].JiraDomainCC)
+	if acts[0].JiraDomainCC != "Retail" || acts[0].JiraIssueType != "Improvement" || acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "" {
+		t.Errorf("unexpected JiraDomainCC/JiraIssueType values: %+v, %+v", acts[0], acts[1])
 	}
 
-	// 2. UpdateProjectActivity updates jira_domain_cc
+	// 2. UpdateProjectActivity updates jira_domain_cc and jira_issue_type
 	updBody := map[string]interface{}{
-		"activity_type":  models.ActivityTypeJira,
-		"jira_key":       "DCC-1",
-		"jira_title":     "Story",
-		"jira_domain_cc": "Supply Chain",
-		"percentage":     50.0,
+		"activity_type":   models.ActivityTypeJira,
+		"jira_key":        "DCC-1",
+		"jira_title":      "Story",
+		"jira_domain_cc":  "Supply Chain",
+		"jira_issue_type": "Bug",
+		"percentage":      50.0,
 	}
 	ub, _ := json.Marshal(updBody)
 	uReq := httptest.NewRequest(http.MethodPut, "/api/project-activities/"+strconvI64(acts[0].ID), bytes.NewReader(ub))
@@ -973,8 +977,8 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 	}
 
 	updated, err := d.GetProjectActivity(acts[0].ID)
-	if err != nil || updated.JiraDomainCC != "Supply Chain" {
-		t.Errorf("expected updated JiraDomainCC Supply Chain, got %+v err=%v", updated, err)
+	if err != nil || updated.JiraDomainCC != "Supply Chain" || updated.JiraIssueType != "Bug" {
+		t.Errorf("expected updated JiraDomainCC/JiraIssueType, got %+v err=%v", updated, err)
 	}
 }
 
@@ -992,6 +996,7 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 					"key": "INT-2780",
 					"fields": {
 						"summary": "US_SUP_I_5838 Send PO confirmation from INFOR to SAP",
+						"issuetype": {"name": "Story"},
 						"customfield_12304": {
 							"self": "https://api.atlassian.com/ex/jira/cloud/rest/api/3/customFieldOption/17550",
 							"value": "SET - SUPPLY UPSTREAM",
@@ -1003,7 +1008,16 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 					"key": "INT-2781",
 					"fields": {
 						"summary": "No domain ticket",
+						"issuetype": {"name": "Bug"},
 						"customfield_12304": null
+					}
+				},
+				{
+					"key": "INT-2782",
+					"fields": {
+						"summary": "Legacy DomainCC set, IssueType missing in DB",
+						"issuetype": {"name": "Improvement"},
+						"customfield_12304": {"value": "SET - SUPPLY"}
 					}
 				}
 			],
@@ -1031,15 +1045,20 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 	if err := d.AddTeamMember(tid, uid); err != nil {
 		t.Fatal(err)
 	}
-	id1, err := d.CreateProjectActivity(uid, "2026-05-04", models.ActivityTypeJira, "INT-2780", "Old summary", "dev", 60)
+	id1, err := d.CreateProjectActivity(uid, "2026-05-04", models.ActivityTypeJira, "INT-2780", "Old summary", "dev", 40)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.CreateProjectActivity(uid, "2026-05-05", models.ActivityTypeJira, "INT-2781", "No domain ticket", "dev", 40); err != nil {
+	if _, err := d.CreateProjectActivity(uid, "2026-05-05", models.ActivityTypeJira, "INT-2781", "No domain ticket", "dev", 30); err != nil {
+		t.Fatal(err)
+	}
+	// Already has JiraDomainCC populated, but JiraIssueType is still empty in DB -> must still backfill JiraIssueType!
+	id3, err := d.CreateProjectActivityWithDomainCC(uid, "2026-05-06", models.ActivityTypeJira, "INT-2782", "Perf improvement", "ExistingDCC", "dev", 30)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	// First request backfills INT-2780 from Jira and persists it to DB
+	// First request backfills missing metadata from Jira and persists it to DB
 	req1 := createAdminReq(t, d, http.MethodGet, "/admin/projects-report?view=activities&team="+strconvI64(tid)+"&year=2026&month=5", nil)
 	w1 := httptest.NewRecorder()
 	middleware.Auth(d, http.HandlerFunc(h.ProjectsReportPage)).ServeHTTP(w1, req1)
@@ -1049,16 +1068,23 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("expected 1 Jira backfill call, got %d", calls)
 	}
-	if !strings.Contains(gotRawQuery, "fields=summary,customfield_12304") {
+	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304") {
 		t.Errorf("expected literal comma in fields query, got %q", gotRawQuery)
 	}
 	acts := captured["Activities"].([]models.ProjectActivity)
-	if len(acts) != 2 || acts[0].JiraDomainCC != "SET - SUPPLY UPSTREAM" || acts[1].JiraDomainCC != "" {
+	if len(acts) != 3 ||
+		acts[0].JiraDomainCC != "SET - SUPPLY UPSTREAM" || acts[0].JiraIssueType != "Story" ||
+		acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "Bug" ||
+		acts[2].JiraDomainCC != "ExistingDCC" || acts[2].JiraIssueType != "Improvement" {
 		t.Errorf("unexpected enriched activities: %+v", acts)
 	}
 	persisted, err := d.GetProjectActivity(id1)
-	if err != nil || persisted.JiraDomainCC != "SET - SUPPLY UPSTREAM" {
-		t.Errorf("expected persisted JiraDomainCC 'SET - SUPPLY UPSTREAM', got %+v err=%v", persisted, err)
+	if err != nil || persisted.JiraDomainCC != "SET - SUPPLY UPSTREAM" || persisted.JiraIssueType != "Story" {
+		t.Errorf("expected persisted INT-2780 metadata, got %+v err=%v", persisted, err)
+	}
+	persisted3, err := d.GetProjectActivity(id3)
+	if err != nil || persisted3.JiraDomainCC != "ExistingDCC" || persisted3.JiraIssueType != "Improvement" {
+		t.Errorf("expected INT-2782 to keep ExistingDCC and backfill Improvement, got %+v err=%v", persisted3, err)
 	}
 
 	// Second request hits DB for INT-2780 and negative cache for INT-2781 (no extra Jira calls)

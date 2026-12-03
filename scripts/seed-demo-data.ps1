@@ -929,15 +929,16 @@ foreach ($key in $projectAlloc.Keys) {
 # activities instead of monthly project days: Jira tickets (with Domain/CC),
 # ServiceNow requests, or other/administrative work.
 Write-Host "`nDeclaring team activities (Sales & HR — manual timesheets)..."
-function DeclareActivity ($headers, $date, $type, $jiraKey, $jiraTitle, $jiraDomainCC, $comment, $percentage) {
+function DeclareActivity ($headers, $date, $type, $jiraKey, $jiraTitle, $jiraDomainCC, $jiraIssueType, $comment, $percentage) {
     $body = @{
-        date           = $date
-        activity_type  = $type
-        jira_key       = $jiraKey
-        jira_title     = $jiraTitle
-        jira_domain_cc = $jiraDomainCC
-        comment        = $comment
-        percentage     = [double]$percentage
+        date            = $date
+        activity_type   = $type
+        jira_key        = $jiraKey
+        jira_title      = $jiraTitle
+        jira_domain_cc  = $jiraDomainCC
+        jira_issue_type = $jiraIssueType
+        comment         = $comment
+        percentage      = [double]$percentage
     } | ConvertTo-Json -Compress
     try { Invoke-RestMethod "$Base/api/project-activities" -Method POST -Headers $headers -Body $body | Out-Null; return $true }
     catch { $m = $_.ErrorDetails.Message; if (-not $m) { $m = $_.Exception.Message }; Write-Warning "    activity $date -> $m"; return $false }
@@ -945,16 +946,16 @@ function DeclareActivity ($headers, $date, $type, $jiraKey, $jiraTitle, $jiraDom
 
 $jiraCatalog = @{
     "SCRM" = @(
-        @{ key = "SCRM-101"; title = "Salesforce Quote-to-Cash API sync";  dcc = "CRM - SALES OPS" },
-        @{ key = "SCRM-102"; title = "B2B Portal checkout latency fix";    dcc = "DIGITAL - COMMERCE" },
-        @{ key = "SCRM-103"; title = "Regional pricing rules engine";      dcc = "CRM - SALES OPS" },
-        @{ key = "SCRM-104"; title = "Partner onboarding webhook retry";   dcc = "INT - PLATFORM" }
+        @{ key = "SCRM-101"; title = "Salesforce Quote-to-Cash API sync";  dcc = "CRM - SALES OPS";    it = "Story" },
+        @{ key = "SCRM-102"; title = "B2B Portal checkout latency fix";    dcc = "DIGITAL - COMMERCE"; it = "Bug" },
+        @{ key = "SCRM-103"; title = "Regional pricing rules engine";      dcc = "CRM - SALES OPS";    it = "Improvement" },
+        @{ key = "SCRM-104"; title = "Partner onboarding webhook retry";   dcc = "INT - PLATFORM";     it = "Task" }
     )
     "HRXP" = @(
-        @{ key = "HRXP-201"; title = "Workday payroll export connector";   dcc = "CORP - HRIS" },
-        @{ key = "HRXP-202"; title = "Onboarding checklist automation";    dcc = "CORP - HRIS" },
-        @{ key = "HRXP-203"; title = "Annual review SSO integration";      dcc = "INT - PLATFORM" },
-        @{ key = "HRXP-204"; title = "GDPR retention purge job";           dcc = "SEC - COMPLIANCE" }
+        @{ key = "HRXP-201"; title = "Workday payroll export connector";   dcc = "CORP - HRIS";      it = "Improvement" },
+        @{ key = "HRXP-202"; title = "Onboarding checklist automation";    dcc = "CORP - HRIS";      it = "Story" },
+        @{ key = "HRXP-203"; title = "Annual review SSO integration";      dcc = "INT - PLATFORM";   it = "Epic" },
+        @{ key = "HRXP-204"; title = "GDPR retention purge job";           dcc = "SEC - COMPLIANCE"; it = "Task" }
     )
 }
 $snComments = @(
@@ -1006,21 +1007,21 @@ foreach ($mu in $manualUsers) {
 
         switch ($slot) {
             0 {
-                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc "" 100) { $declared++ }
+                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc $t1.it "" 100) { $declared++ }
             }
             1 {
-                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc "" 60) { $declared++ }
-                if (DeclareActivity $headers $d "servicenow" "" "" "" $sn 40) { $declared++ }
+                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc $t1.it "" 60) { $declared++ }
+                if (DeclareActivity $headers $d "servicenow" "" "" "" "" $sn 40) { $declared++ }
             }
             2 {
-                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc "" 50) { $declared++ }
-                if (DeclareActivity $headers $d "jira" $t2.key $t2.title $t2.dcc "" 50) { $declared++ }
+                if (DeclareActivity $headers $d "jira" $t1.key $t1.title $t1.dcc $t1.it "" 50) { $declared++ }
+                if (DeclareActivity $headers $d "jira" $t2.key $t2.title $t2.dcc $t2.it "" 50) { $declared++ }
             }
             3 {
-                if (DeclareActivity $headers $d "servicenow" "" "" "" $sn 100) { $declared++ }
+                if (DeclareActivity $headers $d "servicenow" "" "" "" "" $sn 100) { $declared++ }
             }
             4 {
-                if (DeclareActivity $headers $d "other" "" "" "" $ot 100) { $declared++ }
+                if (DeclareActivity $headers $d "other" "" "" "" "" $ot 100) { $declared++ }
             }
         }
     }

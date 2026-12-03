@@ -2005,6 +2005,7 @@ function activitiesReportApp() {
         filterUser: '',
         filterType: '',
         filterDomainCC: '',
+        filterIssueType: '',
         filterRef: '',
         filterComment: '',
         jiraSortCol: 'days',
@@ -2039,6 +2040,7 @@ function activitiesReportApp() {
             this.filterUser = params.get('user') || '';
             this.filterType = params.get('type') || '';
             this.filterDomainCC = params.get('domain_cc') || '';
+            this.filterIssueType = params.get('issue_type') || '';
             this.filterRef = params.get('ref') || '';
             this.filterComment = params.get('comment') || '';
             this.$nextTick(() => {
@@ -2046,11 +2048,15 @@ function activitiesReportApp() {
                 if (dccSel && this.filterDomainCC) {
                     dccSel.value = this.filterDomainCC;
                 }
+                const itSel = document.getElementById('filter-issue-type');
+                if (itSel && this.filterIssueType) {
+                    itSel.value = this.filterIssueType;
+                }
             });
         },
 
         get hasActiveFilters() {
-            return !!(this.filterUser.trim() || this.filterType || this.filterDomainCC || this.filterRef.trim() || this.filterComment.trim());
+            return !!(this.filterUser.trim() || this.filterType || this.filterDomainCC || this.filterIssueType || this.filterRef.trim() || this.filterComment.trim());
         },
 
         get availableDomainCCs() {
@@ -2066,6 +2072,20 @@ function activitiesReportApp() {
             return this.activities.some((a) => !(a.jira_domain_cc || '').trim());
         },
 
+        get availableIssueTypes() {
+            const set = new Set();
+            for (const a of this.activities) {
+                if (a.activity_type !== 'jira') continue;
+                const v = (a.jira_issue_type || '').trim();
+                if (v) set.add(v);
+            }
+            return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        },
+
+        get hasEmptyIssueType() {
+            return this.activities.some((a) => a.activity_type === 'jira' && !(a.jira_issue_type || '').trim());
+        },
+
         syncFiltersToURL() {
             const url = new URL(window.location.href);
             const setOrDel = (key, val) => {
@@ -2079,6 +2099,7 @@ function activitiesReportApp() {
             setOrDel('user', this.filterUser);
             setOrDel('type', this.filterType);
             setOrDel('domain_cc', this.filterDomainCC);
+            setOrDel('issue_type', this.filterIssueType);
             setOrDel('ref', this.filterRef);
             setOrDel('comment', this.filterComment);
             window.history.replaceState(null, '', url.toString());
@@ -2088,6 +2109,7 @@ function activitiesReportApp() {
             if (this.filterUser.trim()) params.set('user', this.filterUser.trim());
             if (this.filterType) params.set('type', this.filterType);
             if (this.filterDomainCC) params.set('domain_cc', this.filterDomainCC);
+            if (this.filterIssueType) params.set('issue_type', this.filterIssueType);
             if (this.filterRef.trim()) params.set('ref', this.filterRef.trim());
             if (this.filterComment.trim()) params.set('comment', this.filterComment.trim());
         },
@@ -2159,6 +2181,7 @@ function activitiesReportApp() {
             const userQ = this.filterUser.trim().toLowerCase();
             const typeQ = this.filterType;
             const domainCCQ = this.filterDomainCC;
+            const issueTypeQ = this.filterIssueType;
             const refQ = this.filterRef.trim().toLowerCase();
             const commentQ = this.filterComment.trim().toLowerCase();
 
@@ -2169,6 +2192,11 @@ function activitiesReportApp() {
                     if ((a.jira_domain_cc || '').trim()) return false;
                 } else if (domainCCQ) {
                     if ((a.jira_domain_cc || '').trim() !== domainCCQ) return false;
+                }
+                if (issueTypeQ === '__empty__') {
+                    if (a.activity_type !== 'jira' || (a.jira_issue_type || '').trim()) return false;
+                } else if (issueTypeQ) {
+                    if (a.activity_type !== 'jira' || (a.jira_issue_type || '').trim() !== issueTypeQ) return false;
                 }
                 if (refQ) {
                     const refText = ((a.jira_key || '') + ' ' + (a.jira_title || '')).toLowerCase();
@@ -2205,7 +2233,7 @@ function activitiesReportApp() {
         },
 
         sortJiraBy(col) {
-            this.sortTable('jira', col, ['key', 'title', 'domainCC']);
+            this.sortTable('jira', col, ['key', 'title', 'issueType', 'domainCC']);
         },
 
         sortCollabBy(col) {
@@ -2260,6 +2288,87 @@ function activitiesReportApp() {
             };
         },
 
+        issueTypeColor(name, idx) {
+            const n = (name || '').trim().toLowerCase();
+            if (!n) {
+                return { bar: 'bg-slate-400 hover:bg-slate-500', dot: 'bg-slate-400', badge: 'bg-slate-100 text-slate-600', ring: 'ring-2 ring-slate-400 bg-slate-50' };
+            }
+            if (n.includes('bug') || n.includes('incident') || n.includes('defect')) {
+                return { bar: 'bg-rose-500 hover:bg-rose-600', dot: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700', ring: 'ring-2 ring-rose-500 bg-rose-50' };
+            }
+            if (n.includes('improv') || n.includes('enhanc')) {
+                return { bar: 'bg-emerald-500 hover:bg-emerald-600', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700', ring: 'ring-2 ring-emerald-500 bg-emerald-50' };
+            }
+            if (n.includes('story')) {
+                return { bar: 'bg-blue-500 hover:bg-blue-600', dot: 'bg-blue-500', badge: 'bg-blue-50 text-blue-700', ring: 'ring-2 ring-blue-500 bg-blue-50' };
+            }
+            if (n.includes('epic')) {
+                return { bar: 'bg-violet-500 hover:bg-violet-600', dot: 'bg-violet-500', badge: 'bg-violet-50 text-violet-700', ring: 'ring-2 ring-violet-500 bg-violet-50' };
+            }
+            if (n.includes('task')) {
+                return { bar: 'bg-sky-500 hover:bg-sky-600', dot: 'bg-sky-500', badge: 'bg-sky-50 text-sky-700', ring: 'ring-2 ring-sky-500 bg-sky-50' };
+            }
+            if (n.includes('change') || n.includes('request') || n.includes('support')) {
+                return { bar: 'bg-amber-500 hover:bg-amber-600', dot: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700', ring: 'ring-2 ring-amber-500 bg-amber-50' };
+            }
+            const fallbacks = [
+                { bar: 'bg-teal-500 hover:bg-teal-600', dot: 'bg-teal-500', badge: 'bg-teal-50 text-teal-700', ring: 'ring-2 ring-teal-500 bg-teal-50' },
+                { bar: 'bg-indigo-500 hover:bg-indigo-600', dot: 'bg-indigo-500', badge: 'bg-indigo-50 text-indigo-700', ring: 'ring-2 ring-indigo-500 bg-indigo-50' },
+                { bar: 'bg-orange-500 hover:bg-orange-600', dot: 'bg-orange-500', badge: 'bg-orange-50 text-orange-700', ring: 'ring-2 ring-orange-500 bg-orange-50' },
+                { bar: 'bg-cyan-500 hover:bg-cyan-600', dot: 'bg-cyan-500', badge: 'bg-cyan-50 text-cyan-700', ring: 'ring-2 ring-cyan-500 bg-cyan-50' }
+            ];
+            return fallbacks[(idx || 0) % fallbacks.length];
+        },
+
+        get jiraIssueTypeBreakdown() {
+            const rows = this.filteredActivities;
+            const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
+            let jiraTotalPct = 0;
+            const map = new Map();
+
+            for (const a of rows) {
+                if (a.activity_type !== 'jira') continue;
+                const p = Number(a.percentage) || 0;
+                jiraTotalPct += p;
+                const rawName = (a.jira_issue_type || '').trim();
+                let item = map.get(rawName);
+                if (!item) {
+                    item = {
+                        name: rawName,
+                        pctSum: 0,
+                        entriesCount: 0,
+                        ticketKeys: new Set()
+                    };
+                    map.set(rawName, item);
+                }
+                item.pctSum += p;
+                item.entriesCount += 1;
+                const k = (a.jira_key || '').trim();
+                if (k) item.ticketKeys.add(k);
+            }
+
+            const emptyLabel = (typeof _t !== 'undefined' && _t['projects.report.jira_issue_type_empty']) || 'Not set';
+            const items = Array.from(map.values()).sort((a, b) => {
+                if (!a.name && b.name) return 1;
+                if (a.name && !b.name) return -1;
+                const diff = b.pctSum - a.pctSum;
+                if (Math.abs(diff) > 0.0001) return diff;
+                return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+            });
+
+            return items.map((item, idx) => ({
+                name: item.name,
+                label: item.name || emptyLabel,
+                filterValue: item.name || '__empty__',
+                days: item.pctSum / 100,
+                pctOfJira: jiraTotalPct > 0 ? (item.pctSum / jiraTotalPct) * 100 : 0,
+                pctOfTotal: totalPct > 0 ? (item.pctSum / totalPct) * 100 : 0,
+                ticketCount: item.ticketKeys.size,
+                entriesCount: item.entriesCount,
+                colors: this.issueTypeColor(item.name, idx)
+            }));
+        },
+
         get jiraTickets() {
             const rows = this.filteredActivities;
             const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
@@ -2276,6 +2385,7 @@ function activitiesReportApp() {
                     item = {
                         key,
                         title: (a.jira_title || '').trim(),
+                        issueType: (a.jira_issue_type || '').trim(),
                         domainCC: (a.jira_domain_cc || '').trim(),
                         pctSum: 0,
                         usersMap: new Map(),
@@ -2285,6 +2395,9 @@ function activitiesReportApp() {
                 } else {
                     if (!item.title && a.jira_title) {
                         item.title = a.jira_title.trim();
+                    }
+                    if (!item.issueType && a.jira_issue_type) {
+                        item.issueType = a.jira_issue_type.trim();
                     }
                     if (!item.domainCC && a.jira_domain_cc) {
                         item.domainCC = a.jira_domain_cc.trim();
@@ -2328,6 +2441,7 @@ function activitiesReportApp() {
                 result.push({
                     key: item.key,
                     title: item.title,
+                    issueType: item.issueType,
                     domainCC: item.domainCC,
                     days,
                     pctOfTotal: totalPct > 0 ? (item.pctSum / totalPct) * 100 : 0,
@@ -2342,7 +2456,7 @@ function activitiesReportApp() {
             const dir = this.jiraSortDir;
             return result.sort((a, b) => {
                 let cmp = 0;
-                if (col === 'key' || col === 'title' || col === 'domainCC') {
+                if (col === 'key' || col === 'title' || col === 'issueType' || col === 'domainCC') {
                     cmp = this.compareText(a[col], b[col], dir);
                 } else {
                     cmp = this.compareNum(a[col], b[col], dir);
@@ -2414,6 +2528,11 @@ function activitiesReportApp() {
             this.syncFiltersToURL();
         },
 
+        toggleIssueTypeFilter(val) {
+            this.filterIssueType = this.filterIssueType === val ? '' : val;
+            this.syncFiltersToURL();
+        },
+
         toggleUserFilter(userName) {
             const current = this.filterUser.trim().toLowerCase();
             if (current === (userName || '').trim().toLowerCase()) {
@@ -2457,6 +2576,7 @@ function activitiesReportApp() {
             this.filterUser = '';
             this.filterType = '';
             this.filterDomainCC = '';
+            this.filterIssueType = '';
             this.filterRef = '';
             this.filterComment = '';
             this.syncFiltersToURL();
@@ -2523,11 +2643,36 @@ function activitiesReportApp() {
             const wsSummary = XLSX.utils.aoa_to_sheet(sheetSummaryData);
             XLSX.utils.book_append_sheet(wb, wsSummary, t('projects.report.sheet_summary', 'Summary').slice(0, 31));
 
-            // Sheet 2: Jira Tickets
+            // Sheet 2: Jira Types Breakdown
+            const sheetTypesData = [
+                [
+                    t('projects.report.jira_issue_type', 'Jira type'),
+                    t('projects.report.tickets_count', 'Tickets'),
+                    t('projects.report.entries_count', 'Entries'),
+                    t('projects.report.days_col', 'Days (MD)'),
+                    t('projects.report.share_jira_col', '% Jira'),
+                    t('projects.report.share_col', 'Share') + ' (%)'
+                ]
+            ];
+            for (const it of this.jiraIssueTypeBreakdown) {
+                sheetTypesData.push([
+                    it.label,
+                    it.ticketCount,
+                    it.entriesCount,
+                    this.roundNum(it.days, 2),
+                    this.roundNum(it.pctOfJira, 1),
+                    this.roundNum(it.pctOfTotal, 1)
+                ]);
+            }
+            const wsTypes = XLSX.utils.aoa_to_sheet(sheetTypesData);
+            XLSX.utils.book_append_sheet(wb, wsTypes, t('projects.report.sheet_jira_types', 'Jira Types').slice(0, 31));
+
+            // Sheet 3: Jira Tickets
             const sheetJiraData = [
                 [
                     t('projects.report.jira_key', 'Ticket'),
                     t('projects.report.jira_title', 'Title'),
+                    t('projects.report.jira_issue_type', 'Jira type'),
                     t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.report.contributors', 'Contributors'),
                     '#',
@@ -2541,6 +2686,7 @@ function activitiesReportApp() {
                 sheetJiraData.push([
                     tk.key,
                     tk.title,
+                    tk.issueType || '',
                     tk.domainCC || '',
                     contribList,
                     tk.contributorsCount,
@@ -2552,13 +2698,14 @@ function activitiesReportApp() {
             const wsJira = XLSX.utils.aoa_to_sheet(sheetJiraData);
             XLSX.utils.book_append_sheet(wb, wsJira, t('projects.report.sheet_jira', 'Jira Tickets').slice(0, 31));
 
-            // Sheet 3: Daily Detail
+            // Sheet 4: Daily Detail
             const sheetDetailData = [
                 [
                     t('projects.report.user', 'User'),
                     t('projects.report.date', 'Date'),
                     t('projects.report.activity_type', 'Type'),
                     t('projects.report.activity_reference', 'Reference'),
+                    t('projects.report.jira_issue_type', 'Jira type'),
                     t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.manual.comments', 'Comments'),
                     t('projects.report.activity_percentage', '% of day'),
@@ -2575,6 +2722,7 @@ function activitiesReportApp() {
                     a.date || '',
                     this.typeLabel(a.activity_type),
                     ref,
+                    a.activity_type === 'jira' ? (a.jira_issue_type || '') : '',
                     a.jira_domain_cc || '',
                     a.comment || '',
                     this.roundNum(a.percentage, 1),

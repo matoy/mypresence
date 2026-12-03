@@ -779,26 +779,28 @@ const (
 // exist for the same user/date; their percentages should sum to the day's
 // billable weight (100% for a full billable day, 50% for a half billable day).
 type ProjectActivity struct {
-	ID           int64     `json:"id"`
-	UserID       int64     `json:"user_id"`
-	UserName     string    `json:"user_name"` // populated by JOIN for team reports
-	Date         string    `json:"date"`      // YYYY-MM-DD
-	ActivityType string    `json:"activity_type"`
-	JiraKey      string    `json:"jira_key"`
-	JiraTitle    string    `json:"jira_title"`
-	JiraDomainCC string    `json:"jira_domain_cc"`
-	Comment      string    `json:"comment"`
-	Percentage   float64   `json:"percentage"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID            int64     `json:"id"`
+	UserID        int64     `json:"user_id"`
+	UserName      string    `json:"user_name"` // populated by JOIN for team reports
+	Date          string    `json:"date"`      // YYYY-MM-DD
+	ActivityType  string    `json:"activity_type"`
+	JiraKey       string    `json:"jira_key"`
+	JiraTitle     string    `json:"jira_title"`
+	JiraDomainCC  string    `json:"jira_domain_cc"`
+	JiraIssueType string    `json:"jira_issue_type"`
+	Comment       string    `json:"comment"`
+	Percentage    float64   `json:"percentage"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // JiraTicket is a lightweight reference to a Jira issue, used to populate the
 // ticket picker when declaring a "jira" type activity.
 type JiraTicket struct {
-	Key      string `json:"key"`
-	Title    string `json:"title"`
-	DomainCC string `json:"domain_cc"`
+	Key       string `json:"key"`
+	Title     string `json:"title"`
+	DomainCC  string `json:"domain_cc"`
+	IssueType string `json:"issue_type"`
 }
 
 // ProjectUserMonth aggregates time per user for the report view.

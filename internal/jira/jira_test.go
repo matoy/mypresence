@@ -20,8 +20,8 @@ func TestSearchRecentTickets_LegacyBasicAuth_Success(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{ //nolint:errcheck
 			"issues": []map[string]interface{}{
-				{"key": "PROJ-1", "fields": map[string]interface{}{"summary": "Fix login bug", "customfield_12304": map[string]string{"value": "Retail"}}},
-				{"key": "PROJ-2", "fields": map[string]interface{}{"summary": "Improve performance"}},
+				{"key": "PROJ-1", "fields": map[string]interface{}{"summary": "Fix login bug", "issuetype": map[string]string{"name": "Bug"}, "customfield_12304": map[string]string{"value": "Retail"}}},
+				{"key": "PROJ-2", "fields": map[string]interface{}{"summary": "Improve performance", "issuetype": map[string]string{"name": "Improvement"}}},
 			},
 		})
 	}))
@@ -35,16 +35,16 @@ func TestSearchRecentTickets_LegacyBasicAuth_Success(t *testing.T) {
 	if len(tickets) != 2 {
 		t.Fatalf("expected 2 tickets, got %d", len(tickets))
 	}
-	if tickets[0].Key != "PROJ-1" || tickets[0].Title != "Fix login bug" || tickets[0].DomainCC != "Retail" {
+	if tickets[0].Key != "PROJ-1" || tickets[0].Title != "Fix login bug" || tickets[0].DomainCC != "Retail" || tickets[0].IssueType != "Bug" {
 		t.Errorf("unexpected ticket: %+v", tickets[0])
 	}
-	if tickets[1].DomainCC != "" {
-		t.Errorf("expected empty DomainCC for PROJ-2, got %q", tickets[1].DomainCC)
+	if tickets[1].DomainCC != "" || tickets[1].IssueType != "Improvement" {
+		t.Errorf("unexpected PROJ-2 metadata: %+v", tickets[1])
 	}
-	if gotFields != "summary,customfield_12304" {
-		t.Errorf("expected fields summary,customfield_12304, got %q", gotFields)
+	if gotFields != "summary,issuetype,customfield_12304" {
+		t.Errorf("expected fields summary,issuetype,customfield_12304, got %q", gotFields)
 	}
-	if !strings.Contains(gotRawQuery, "fields=summary,customfield_12304") {
+	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304") {
 		t.Errorf("expected literal comma in fields raw query, got %q", gotRawQuery)
 	}
 	if gotPath != "/rest/api/3/search/jql" {
@@ -189,6 +189,10 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 					"key": "INT-2780",
 					"fields": {
 						"summary": "US_SUP_I_5838 Send PO confirmation from INFOR to SAP",
+						"issuetype": {
+							"name": "Story",
+							"id": "10001"
+						},
 						"customfield_12304": {
 							"self": "https://api.atlassian.com/ex/jira/5e3ef691-2b17-4839-896e-6d003ace88f1/rest/api/3/customFieldOption/17550",
 							"value": "SET - SUPPLY UPSTREAM",
@@ -216,7 +220,7 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 		t.Fatalf("expected 2 batch JQL requests (56 valid keys with batch=50), got %d", len(seenJQLs))
 	}
 	for _, rq := range seenRawQueries {
-		if !strings.Contains(rq, "fields=summary,customfield_12304") {
+		if !strings.Contains(rq, "fields=summary,issuetype,customfield_12304") {
 			t.Errorf("expected literal comma in fields query param, got %q", rq)
 		}
 	}
@@ -231,6 +235,9 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 	}
 	if tk.DomainCC != "SET - SUPPLY UPSTREAM" {
 		t.Errorf("expected DomainCC 'SET - SUPPLY UPSTREAM', got %q", tk.DomainCC)
+	}
+	if tk.IssueType != "Story" {
+		t.Errorf("expected IssueType 'Story', got %q", tk.IssueType)
 	}
 	if tk.Title != "US_SUP_I_5838 Send PO confirmation from INFOR to SAP" {
 		t.Errorf("unexpected summary: %q", tk.Title)

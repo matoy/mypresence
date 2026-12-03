@@ -40,13 +40,17 @@ func NewClient(baseURL, email, cloudID, token string) *Client {
 	}
 }
 
-const domainCCField = "customfield_12304"
+const (
+	issueTypeField = "issuetype"
+	domainCCField  = "customfield_12304"
+)
 
 type searchResponse struct {
 	Issues []struct {
 		Key    string `json:"key"`
 		Fields struct {
-			Summary           string          `json:"summary"`
+			Summary          string          `json:"summary"`
+			IssueType        json.RawMessage `json:"issuetype"`
 			CustomField12304 json.RawMessage `json:"customfield_12304"`
 		} `json:"fields"`
 	} `json:"issues"`
@@ -135,14 +139,16 @@ func (c *Client) searchAllPages(jql string) ([]models.JiraTicket, error) {
 			return nil, err
 		}
 		for _, issue := range parsed.Issues {
+			issueType := extractCustomFieldValue(issue.Fields.IssueType)
 			domainCC := extractCustomFieldValue(issue.Fields.CustomField12304)
 			if domainCC != "" {
 				withDomainCC++
 			}
 			tickets = append(tickets, models.JiraTicket{
-				Key:      issue.Key,
-				Title:    issue.Fields.Summary,
-				DomainCC: domainCC,
+				Key:       issue.Key,
+				Title:     issue.Fields.Summary,
+				DomainCC:  domainCC,
+				IssueType: issueType,
 			})
 		}
 		if parsed.IsLast || parsed.NextPageToken == "" {
@@ -211,9 +217,9 @@ func (c *Client) searchPage(jql, pageToken string) (*searchResponse, error) {
 	if pageToken != "" {
 		params.Set("nextPageToken", pageToken)
 	}
-	// Pass literal comma in fields=summary,customfield_12304 (not %2C) to match
+	// Pass literal comma in fields=summary,issuetype,customfield_12304 (not %2C) to match
 	// Jira Cloud gateway query expectations.
-	rawQuery := "fields=summary," + domainCCField + "&" + params.Encode()
+	rawQuery := "fields=summary," + issueTypeField + "," + domainCCField + "&" + params.Encode()
 
 	var reqURL string
 	if c.CloudID != "" {

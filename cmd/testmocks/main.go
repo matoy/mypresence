@@ -69,10 +69,11 @@ type MockO365Event struct {
 
 // MockJiraIssue defines a mock Jira ticket returned by search/jql.
 type MockJiraIssue struct {
-	Project  string `json:"project"`
-	Key      string `json:"key"`
-	Summary  string `json:"summary"`
-	DomainCC string `json:"domain_cc,omitempty"`
+	Project   string `json:"project"`
+	Key       string `json:"key"`
+	Summary   string `json:"summary"`
+	DomainCC  string `json:"domain_cc,omitempty"`
+	IssueType string `json:"issue_type,omitempty"`
 }
 
 // MockJiraRequest records a call made to mock Jira search/jql.
@@ -146,10 +147,10 @@ func (s *State) resetLocked() {
 	s.o365Tokens = 0
 	s.o365Events = make(map[string]*MockO365Event)
 	s.jiraIssues = []MockJiraIssue{
-		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16", DomainCC: "Data Platform"},
-		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID", DomainCC: "Security"},
-		{Project: "PRJ", Key: "PRJ-201", Summary: "Automatisation recette E2E", DomainCC: "QA & DevOps"},
-		{Project: "OPS", Key: "OPS-11", Summary: "Observabilité & Alertes", DomainCC: "Infrastructure"},
+		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16", DomainCC: "Data Platform", IssueType: "Improvement"},
+		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID", DomainCC: "Security", IssueType: "Story"},
+		{Project: "PRJ", Key: "PRJ-201", Summary: "Automatisation recette E2E", DomainCC: "QA & DevOps", IssueType: "Task"},
+		{Project: "OPS", Key: "OPS-11", Summary: "Observabilité & Alertes", DomainCC: "Infrastructure", IssueType: "Bug"},
 	}
 	s.jiraRequests = nil
 	s.emails = nil
@@ -547,6 +548,9 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 			if (keysFilter == nil || keysFilter[strings.ToUpper(is.Key)]) && (projKey == "" || strings.EqualFold(is.Project, projKey)) {
 				fields := map[string]interface{}{
 					"summary": is.Summary,
+				}
+				if is.IssueType != "" {
+					fields["issuetype"] = map[string]string{"name": is.IssueType}
 				}
 				if is.DomainCC != "" {
 					fields["customfield_12304"] = map[string]string{"value": is.DomainCC}
