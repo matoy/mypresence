@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 # seed-demo-data.ps1  —  populates myPresence with demo data
 # Fully self-contained: works on a fresh container with only
 # the built-in admin/admin account.
