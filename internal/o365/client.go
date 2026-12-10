@@ -388,8 +388,9 @@ func (c *Client) buildGraphPayload(evt Event) map[string]interface{} {
 			"contentType": "text",
 			"content":     evt.Description,
 		},
-		"showAs":     evt.ShowAs,
-		"categories": []string{c.cfg.AppName},
+		"showAs":       evt.ShowAs,
+		"categories":   []string{c.cfg.AppName},
+		"isReminderOn": false,
 	}
 
 	if evt.Half == "full" || evt.Half == "" {

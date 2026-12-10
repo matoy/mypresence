@@ -54,17 +54,18 @@ type CapturedEmail struct {
 
 // MockO365Event records a calendar event created/updated/deleted via mock Graph.
 type MockO365Event struct {
-	ID         string                 `json:"id"`
-	Subject    string                 `json:"subject"`
-	Body       map[string]string      `json:"body,omitempty"`
-	ShowAs     string                 `json:"showAs,omitempty"`
-	Categories []string               `json:"categories,omitempty"`
-	IsAllDay   bool                   `json:"isAllDay"`
-	Start      map[string]string      `json:"start,omitempty"`
-	End        map[string]string      `json:"end,omitempty"`
-	Raw        map[string]interface{} `json:"raw,omitempty"`
-	Deleted    bool                   `json:"deleted"`
-	UpdatedAt  time.Time              `json:"updated_at"`
+	ID           string                 `json:"id"`
+	Subject      string                 `json:"subject"`
+	Body         map[string]string      `json:"body,omitempty"`
+	ShowAs       string                 `json:"showAs,omitempty"`
+	Categories   []string               `json:"categories,omitempty"`
+	IsAllDay     bool                   `json:"isAllDay"`
+	IsReminderOn *bool                  `json:"isReminderOn,omitempty"`
+	Start        map[string]string      `json:"start,omitempty"`
+	End          map[string]string      `json:"end,omitempty"`
+	Raw          map[string]interface{} `json:"raw,omitempty"`
+	Deleted      bool                   `json:"deleted"`
+	UpdatedAt    time.Time              `json:"updated_at"`
 }
 
 // MockJiraIssue defines a mock Jira ticket returned by search/jql.
@@ -579,6 +580,10 @@ func parseO365Event(id string, raw map[string]interface{}) *MockO365Event {
 	subj, _ := raw["subject"].(string)
 	showAs, _ := raw["showAs"].(string)
 	isAllDay, _ := raw["isAllDay"].(bool)
+	var isReminderOn *bool
+	if v, ok := raw["isReminderOn"].(bool); ok {
+		isReminderOn = &v
+	}
 	bodyMap := map[string]string{}
 	if b, ok := raw["body"].(map[string]interface{}); ok {
 		for k, v := range b {
@@ -598,16 +603,17 @@ func parseO365Event(id string, raw map[string]interface{}) *MockO365Event {
 		}
 	}
 	return &MockO365Event{
-		ID:         id,
-		Subject:    subj,
-		Body:       bodyMap,
-		ShowAs:     showAs,
-		Categories: cats,
-		IsAllDay:   isAllDay,
-		Start:      startMap,
-		End:        endMap,
-		Raw:        raw,
-		UpdatedAt:  time.Now(),
+		ID:           id,
+		Subject:      subj,
+		Body:         bodyMap,
+		ShowAs:       showAs,
+		Categories:   cats,
+		IsAllDay:     isAllDay,
+		IsReminderOn: isReminderOn,
+		Start:        startMap,
+		End:          endMap,
+		Raw:          raw,
+		UpdatedAt:    time.Now(),
 	}
 }
 

@@ -96,6 +96,11 @@ test.describe('02 - Calendar Drag-Paint, Context Menu, Dark Mode, Locale & O365 
       })
       .toBeGreaterThan(0);
 
+    const o365State = await getMockState(request);
+    for (const ev of o365State.o365_events) {
+      expect(ev.isReminderOn).toBe(false);
+    }
+
     // Fill remaining weekdays via page context fetch & test full UI Certification modal flow
     const remainingWeekdays = firstWeekdaysOf(testYear, testMonth, 31).slice(3);
     const aliceUid = await cell1.getAttribute('data-user-id');

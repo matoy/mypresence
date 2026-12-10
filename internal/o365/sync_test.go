@@ -30,6 +30,12 @@ func TestSyncMonth_ComprehensiveReconciliation(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 
 		if r.URL.Path == "/me/calendar/events" && r.Method == http.MethodPost {
+			var body map[string]interface{}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode create body: %v", err)
+			} else if v, ok := body["isReminderOn"].(bool); !ok || v {
+				t.Errorf("expected isReminderOn=false on POST, got %v (present=%v)", body["isReminderOn"], ok)
+			}
 			atomic.AddInt32(&createCalls, 1)
 			id := fmt.Sprintf("evt-%d", atomic.AddInt64(&eventCounter, 1))
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": id})
@@ -37,6 +43,12 @@ func TestSyncMonth_ComprehensiveReconciliation(t *testing.T) {
 		}
 
 		if strings.HasPrefix(r.URL.Path, "/me/calendar/events/") && r.Method == http.MethodPatch {
+			var body map[string]interface{}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode patch body: %v", err)
+			} else if v, ok := body["isReminderOn"].(bool); !ok || v {
+				t.Errorf("expected isReminderOn=false on PATCH, got %v (present=%v)", body["isReminderOn"], ok)
+			}
 			atomic.AddInt32(&updateCalls, 1)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "updated"})
 			return

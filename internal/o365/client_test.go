@@ -52,6 +52,7 @@ func TestExchangeCodeAndGraphOperations(t *testing.T) {
 
 	var createdEvents []map[string]interface{}
 	var updatedEvents []string
+	var updatedPayloads []map[string]interface{}
 	var deletedEvents []string
 
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +92,10 @@ func TestExchangeCodeAndGraphOperations(t *testing.T) {
 		// /me/calendar/events/{id} PATCH
 		if strings.HasPrefix(r.URL.Path, "/me/calendar/events/") && r.Method == http.MethodPatch {
 			id := strings.TrimPrefix(r.URL.Path, "/me/calendar/events/")
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
 			updatedEvents = append(updatedEvents, id)
+			updatedPayloads = append(updatedPayloads, body)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": id})
 			return
 		}
@@ -163,6 +167,9 @@ func TestExchangeCodeAndGraphOperations(t *testing.T) {
 	if createdEvents[0]["showAs"] != "workingElsewhere" {
 		t.Errorf("Expected showAs workingElsewhere, got %v", createdEvents[0]["showAs"])
 	}
+	if v, ok := createdEvents[0]["isReminderOn"].(bool); !ok || v {
+		t.Errorf("Expected isReminderOn=false on created event, got %v (present=%v)", createdEvents[0]["isReminderOn"], ok)
+	}
 
 	// UpdateEvent
 	evt.ShowAs = "oof"
@@ -172,6 +179,12 @@ func TestExchangeCodeAndGraphOperations(t *testing.T) {
 	if len(updatedEvents) != 1 || updatedEvents[0] != eventID {
 		t.Errorf("Expected updated event %s, got %v", eventID, updatedEvents)
 	}
+	if len(updatedPayloads) != 1 {
+		t.Fatalf("Expected 1 updated payload, got %d", len(updatedPayloads))
+	}
+	if v, ok := updatedPayloads[0]["isReminderOn"].(bool); !ok || v {
+		t.Errorf("Expected isReminderOn=false on updated event, got %v (present=%v)", updatedPayloads[0]["isReminderOn"], ok)
+	}
 
 	// DeleteEvent
 	if err := client.DeleteEvent(token, eventID); err != nil {
@@ -179,5 +192,33 @@ func TestExchangeCodeAndGraphOperations(t *testing.T) {
 	}
 	if len(deletedEvents) != 1 || deletedEvents[0] != eventID {
 		t.Errorf("Expected deleted event %s, got %v", eventID, deletedEvents)
+	}
+}
+
+func TestBuildGraphPayload_DisablesReminder(t *testing.T) {
+	c := NewClient(&Config{AppName: "MyPresence"}, nil)
+	cases := []struct {
+		half          string
+		wantAllDay    bool
+	}{
+		{half: "full", wantAllDay: true},
+		{half: "AM", wantAllDay: false},
+		{half: "PM", wantAllDay: false},
+	}
+	for _, tc := range cases {
+		payload := c.buildGraphPayload(Event{
+			Subject:     "[MyPresence] Remote",
+			Date:        "2026-06-02",
+			Half:        tc.half,
+			ShowAs:      "workingElsewhere",
+			Description: "Reminder off check",
+		})
+		v, ok := payload["isReminderOn"].(bool)
+		if !ok || v {
+			t.Errorf("half=%s: expected isReminderOn=false, got %v (present=%v)", tc.half, payload["isReminderOn"], ok)
+		}
+		if payload["isAllDay"] != tc.wantAllDay {
+			t.Errorf("half=%s: expected isAllDay=%v, got %v", tc.half, tc.wantAllDay, payload["isAllDay"])
+		}
 	}
 }
