@@ -1,17 +1,62 @@
 {{define "content"}}
 {{with .Data}}
+<!-- Safe JSON data payloads for Alpine component -->
+<script id="admin-domains-data" type="application/json">{{json .Domains}}</script>
+<script id="admin-domains-users-data" type="application/json">{{json .Users}}</script>
+<script id="admin-domains-teams-data" type="application/json">{{json .AllTeams}}</script>
+
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" x-data="domainsAdmin()">
     <div class="flex items-center justify-between mb-6">
         <h1 class="text-2xl font-bold text-gray-900">{{index $.T "domains.title"}}</h1>
-        <button @click="openCreateModal()"
-                class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
-            + {{index $.T "domains.create"}}
-        </button>
+        <div class="flex items-center gap-3">
+            <span class="text-sm text-gray-400" x-text="filteredCount + ' / ' + totalCount"></span>
+            <button @click="openCreateModal()"
+                    type="button"
+                    class="text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
+                + {{index $.T "domains.create"}}
+            </button>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
+        <div class="flex flex-wrap gap-3 items-end">
+            <div class="flex-1 min-w-[220px]">
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "admin.search"}}</label>
+                <input type="text" x-model="filterText" placeholder="{{index $.T "domains.filter_search_placeholder"}}"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "domains.managers"}}</label>
+                <select x-model="filterManagers"
+                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    <option value="all">{{index $.T "domains.filter_managers_all"}}</option>
+                    <option value="with">{{index $.T "domains.filter_managers_with"}}</option>
+                    <option value="empty">{{index $.T "domains.filter_managers_empty"}}</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "domains.teams"}}</label>
+                <select x-model="filterTeams"
+                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                    <option value="all">{{index $.T "domains.filter_teams_all"}}</option>
+                    <option value="with">{{index $.T "domains.filter_teams_with"}}</option>
+                    <option value="empty">{{index $.T "domains.filter_teams_empty"}}</option>
+                </select>
+            </div>
+            <button @click="resetFilters()"
+                    type="button"
+                    class="text-xs px-2.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition font-medium">
+                {{index $.T "admin.reset"}}
+            </button>
+        </div>
     </div>
 
     <!-- Domains list -->
     {{range $d := .Domains}}
-    <div class="bg-white rounded-xl shadow-md p-6 mb-4">
+    <div class="bg-white rounded-xl shadow-md p-6 mb-4"
+         x-show="matchesDomain({{.Domain.ID}})"
+         x-cloak>
         <div class="flex items-center justify-between mb-4">
             <div class="flex items-center gap-3">
                 <div class="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
@@ -135,8 +180,5 @@
         </div>
     </div>
 </div>
-<script id="admin-domains-data" type="application/json">{{json .Domains}}</script>
-<script id="admin-domains-users-data" type="application/json">{{json .Users}}</script>
-<script id="admin-domains-teams-data" type="application/json">{{json .AllTeams}}</script>
 {{end}}
 {{end}}

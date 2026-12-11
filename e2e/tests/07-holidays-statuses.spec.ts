@@ -59,10 +59,13 @@ test.describe('07 - Holidays & Statuses UI Management + Real Calendar Impact', (
     await page.mouse.click(frBox.x + frBox.width / 2, frBox.y + frBox.height / 2);
     await expect(page.locator('div[x-show="showPicker"]')).toBeHidden();
 
-    // 5. Admin edits E2E France Holiday inline -> sets allow_imputed=true & duplicates for 2028
+    // 5. Admin filters & edits E2E France Holiday inline -> verifies filters persist after reload, then sets allow_imputed=true & duplicates for 2028
     await logout(page);
     await loginLocal(page, ADMIN_USER, ADMIN_PASSWORD);
     await page.goto('/admin/holidays');
+    await page.locator('select[x-model="filterCountry"]').selectOption('FR');
+    await page.locator('input[x-model="filterYear"]').fill('2027');
+    await expect(page.locator('tbody tr', { hasText: 'E2E Global Holiday' })).toBeHidden();
     const frRow = page.locator('tbody tr', { hasText: 'E2E France Holiday' });
     await frRow.locator('td').last().locator('button').nth(0).click(); // Edit
     const editingFrRow = page.locator('tbody tr').filter({ has: page.locator('input[x-model="editName"]') });
@@ -73,6 +76,14 @@ test.describe('07 - Holidays & Statuses UI Management + Real Calendar Impact', (
       editingFrRow.locator('td').last().locator('button').nth(0).click(), // Save
     ]);
     await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/country=FR/);
+    await expect(page).toHaveURL(/year=2027/);
+    await expect(page.locator('select[x-model="filterCountry"]')).toHaveValue('FR');
+    await expect(page.locator('input[x-model="filterYear"]')).toHaveValue('2027');
+    await expect(page.locator('tbody tr', { hasText: 'E2E France Imputable' })).toBeVisible();
+    await expect(page.locator('tbody tr', { hasText: 'E2E Global Holiday' })).toBeHidden();
+    await page.locator('button', { hasText: /Reset|Réinitialiser/ }).click();
+    await expect(page.locator('tbody tr', { hasText: 'E2E Global Holiday' })).toBeVisible();
 
     // Duplicate -> prefills 2028-01-05
     const impRow = page.locator('tbody tr', { hasText: 'E2E France Imputable' });
@@ -153,6 +164,12 @@ test.describe('07 - Holidays & Statuses UI Management + Real Calendar Impact', (
       editingRow.locator('td').last().locator('button').nth(0).click(), // Save
     ]);
     await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Mission/);
+    await expect(page).toHaveURL(/billable=1/);
+    await expect(page).toHaveURL(/show_as=workingElsewhere/);
+    await expect(page.locator('input[x-model="filterText"]')).toHaveValue('E2E Mission');
+    await expect(page.locator('select[x-model="filterBillable"]')).toHaveValue('1');
+    await expect(page.locator('select[x-model="filterShowAs"]')).toHaveValue('workingElsewhere');
     await expect(page.locator('tbody tr', { hasText: 'E2E Mission Plus' })).toBeVisible();
 
     // 3. Apply E2E Mission Plus on calendar (2027-02-01) via picker UI

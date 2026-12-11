@@ -180,5 +180,41 @@ test.describe('03 - Sites, Floorplans, Seats, Lockers Pagination & Auto-Release 
     const lkData = (await lkCheck.json()) as { items: Array<{ user_id: number; code: string }> };
     expect(lkData.items[0].user_id).toBe(0);
     expect(lkData.items[0].code).toBe('4829');
+
+    // 6. Verify /admin/sites filters persist across site edit & reload
+    await page.goto('/admin/sites');
+    const siteFilterText = page.locator('input[x-model="filterText"]');
+    const siteFilterCorp = page.locator('select[x-model="filterCorporate"]');
+    await siteFilterText.fill('E2E Lyon');
+    await siteFilterCorp.selectOption('corporate');
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Lyon/);
+    await expect(page).toHaveURL(/corporate=corporate/);
+
+    const lyonCard = page.locator('div[data-site-name="E2E Lyon Hub"]');
+    const parisCard = page.locator('div[data-site-name="E2E Paris HQ"]');
+    await expect(lyonCard).toBeVisible();
+    await expect(parisCard).toBeHidden();
+
+    await lyonCard.locator('button[title="Edit"]').click();
+    await lyonCard.locator('input[x-model\\.number="editSeats"]').fill('31');
+    await Promise.all([
+      page.waitForEvent('load'),
+      lyonCard.locator('button.bg-primary').last().click(),
+    ]);
+    await page.waitForLoadState('networkidle');
+
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Lyon/);
+    await expect(page).toHaveURL(/corporate=corporate/);
+    await expect(siteFilterText).toHaveValue('E2E Lyon');
+    await expect(siteFilterCorp).toHaveValue('corporate');
+    await expect(lyonCard).toBeVisible();
+    await expect(lyonCard).toContainText('31');
+    await expect(parisCard).toBeHidden();
+
+    await page.locator('button', { hasText: /Reset|Réinitialiser/ }).click();
+    await expect(siteFilterText).toHaveValue('');
+    await expect(siteFilterCorp).toHaveValue('all');
+    await expect(page).not.toHaveURL(/q=/);
+    await expect(parisCard).toBeVisible();
   });
 });

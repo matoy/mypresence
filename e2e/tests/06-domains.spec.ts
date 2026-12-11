@@ -43,7 +43,21 @@ test.describe('06 - Domains Management, Manager & Team Assignment & Scoped RBAC'
     await expect(alphaCard).toContainText('E2E Domain Manager');
     await expect(alphaCard).toContainText('E2E Domain Team');
 
-    // 3. Edit domain: rename to E2E Domain Beta, verify team & manager update works
+    // 2b. Verify /admin/domains filters work and persist across edit reload
+    const domSearch = page.locator('input[x-model="filterText"]');
+    const domManagers = page.locator('select[x-model="filterManagers"]');
+    const domTeams = page.locator('select[x-model="filterTeams"]');
+    await domSearch.fill('E2E Domain');
+    await domManagers.selectOption('empty');
+    await expect(alphaCard).toBeHidden();
+    await domManagers.selectOption('with');
+    await domTeams.selectOption('with');
+    await expect(alphaCard).toBeVisible();
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Domain/);
+    await expect(page).toHaveURL(/managers=with/);
+    await expect(page).toHaveURL(/teams=with/);
+
+    // 3. Edit domain while filtered: rename to E2E Domain Beta, verify team & manager update works
     await alphaCard.locator('button[title="Edit"]').click();
     await expect(modal).toBeVisible();
     await modal.locator('input[x-model="form.name"]').fill('E2E Domain Beta');
@@ -59,10 +73,23 @@ test.describe('06 - Domains Management, Manager & Team Assignment & Scoped RBAC'
     ]);
     await page.waitForLoadState('networkidle');
 
+    await expect(page).toHaveURL(/q=E2E(\+|%20)Domain/);
+    await expect(page).toHaveURL(/managers=with/);
+    await expect(page).toHaveURL(/teams=with/);
+    await expect(domSearch).toHaveValue('E2E Domain');
+    await expect(domManagers).toHaveValue('with');
+    await expect(domTeams).toHaveValue('with');
+
     const betaCard = page.locator('div[x-data="domainsAdmin()"] > div.bg-white', { hasText: 'E2E Domain Beta' });
     await expect(betaCard).toBeVisible();
     await expect(betaCard).toContainText('E2E Domain Manager');
     await expect(betaCard).toContainText('E2E Domain Team');
+
+    await page.locator('button', { hasText: /Réinitialiser|Reset/ }).click();
+    await expect(domSearch).toHaveValue('');
+    await expect(domManagers).toHaveValue('all');
+    await expect(domTeams).toHaveValue('all');
+    await expect(page).not.toHaveURL(/q=/);
 
     // 4. Verify Domain Manager gains scoped access to /admin/activity & /admin/projects-report, while /admin/domains stays 403
     await logout(page);

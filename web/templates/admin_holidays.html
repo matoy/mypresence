@@ -29,12 +29,12 @@
             </div>
             <div>
                 <label class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "holidays.col_country"}}</label>
-                <select x-model="filterCountry"
+                <select x-ref="filterCountrySelect" x-model="filterCountry"
                         class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
                     <option value="all">{{index $.T "admin.all"}}</option>
                     <option value="GLOBAL">{{index $.T "holidays.all_countries"}}</option>
                     <template x-for="c in countries" :key="c.code">
-                        <option :value="c.code" x-text="c.flag + ' ' + c.name + ' (' + c.code + ')'"></option>
+                        <option :value="c.code" :selected="filterCountry === c.code" x-text="c.flag + ' ' + c.name + ' (' + c.code + ')'"></option>
                     </template>
                 </select>
             </div>
@@ -290,6 +290,13 @@
 
 <script>
 function holidayAdmin(initialHolidays, countriesCatalog) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawCountry = (urlParams.get('country') || 'all').trim();
+    const initialCountry = (rawCountry === '' || rawCountry === 'all') ? 'all' : (rawCountry.toUpperCase() === 'GLOBAL' ? 'GLOBAL' : rawCountry.toUpperCase());
+    const rawImputed = urlParams.get('imputed') || 'all';
+    const initialImputed = ['all', '1', '0'].includes(rawImputed) ? rawImputed : 'all';
+    const initialYear = (urlParams.get('year') || '').trim();
+
     return {
         holidays: initialHolidays || [],
         countries: countriesCatalog || [],
@@ -299,10 +306,50 @@ function holidayAdmin(initialHolidays, countriesCatalog) {
         newAllowImputed: false,
         newCountryCode: '',
         createError: '',
-        filterText: '',
-        filterCountry: 'all',
-        filterAllowImputed: 'all',
-        filterYear: '',
+        filterText: urlParams.get('q') || '',
+        filterCountry: initialCountry,
+        filterAllowImputed: initialImputed,
+        filterYear: initialYear,
+
+        init() {
+            this.$watch('filterText', () => this.syncFiltersToUrl());
+            this.$watch('filterCountry', () => this.syncFiltersToUrl());
+            this.$watch('filterAllowImputed', () => this.syncFiltersToUrl());
+            this.$watch('filterYear', () => this.syncFiltersToUrl());
+            this.$nextTick(() => {
+                if (this.$refs.filterCountrySelect) {
+                    this.$refs.filterCountrySelect.value = this.filterCountry;
+                }
+            });
+        },
+
+        syncFiltersToUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (this.filterText) {
+                params.set('q', this.filterText);
+            } else {
+                params.delete('q');
+            }
+            if (this.filterCountry && this.filterCountry !== 'all') {
+                params.set('country', this.filterCountry);
+            } else {
+                params.delete('country');
+            }
+            if (this.filterAllowImputed && this.filterAllowImputed !== 'all') {
+                params.set('imputed', this.filterAllowImputed);
+            } else {
+                params.delete('imputed');
+            }
+            const yr = String(this.filterYear || '').trim();
+            if (yr) {
+                params.set('year', yr);
+            } else {
+                params.delete('year');
+            }
+            const qs = params.toString();
+            const nextUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+            window.history.replaceState(null, '', nextUrl);
+        },
 
         splitCountries(codesStr) {
             if (!codesStr) return [];
@@ -346,6 +393,7 @@ function holidayAdmin(initialHolidays, countriesCatalog) {
             this.filterCountry = 'all';
             this.filterAllowImputed = 'all';
             this.filterYear = '';
+            this.syncFiltersToUrl();
         },
 
         matchesHoliday(date, name, allowImputed, countryCode) {

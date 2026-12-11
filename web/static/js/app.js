@@ -1518,14 +1518,19 @@ function sitesAdmin(initialSites) {
     if (cEl && cEl.textContent) {
         try { countriesCatalog = JSON.parse(cEl.textContent); } catch (e) { countriesCatalog = []; }
     }
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawCorporate = urlParams.get('corporate') || 'all';
+    const initialCorporate = ['all', 'corporate', 'non_corporate'].includes(rawCorporate) ? rawCorporate : 'all';
+    const rawFloors = urlParams.get('floors') || 'all';
+    const initialFloors = ['all', 'with', 'empty'].includes(rawFloors) ? rawFloors : 'all';
 
     return {
         sites: sites || [],
         allFloorplans: allFloorplans || [],
         countriesCatalog: countriesCatalog || [],
-        filterText: '',
-        filterCorporate: 'all',
-        filterFloors: 'all',
+        filterText: urlParams.get('q') || '',
+        filterCorporate: initialCorporate,
+        filterFloors: initialFloors,
         showCreateModal: false,
         createError: '',
         newSiteName: '',
@@ -1534,6 +1539,34 @@ function sitesAdmin(initialSites) {
         newSiteSeats: 0,
         newSiteFloorplanSearch: '',
         newSiteFloorplanIds: [],
+
+        init() {
+            this.$watch('filterText', () => this.syncFiltersToUrl());
+            this.$watch('filterCorporate', () => this.syncFiltersToUrl());
+            this.$watch('filterFloors', () => this.syncFiltersToUrl());
+        },
+
+        syncFiltersToUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (this.filterText) {
+                params.set('q', this.filterText);
+            } else {
+                params.delete('q');
+            }
+            if (this.filterCorporate && this.filterCorporate !== 'all') {
+                params.set('corporate', this.filterCorporate);
+            } else {
+                params.delete('corporate');
+            }
+            if (this.filterFloors && this.filterFloors !== 'all') {
+                params.set('floors', this.filterFloors);
+            } else {
+                params.delete('floors');
+            }
+            const qs = params.toString();
+            const nextUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+            window.history.replaceState(null, '', nextUrl);
+        },
 
         get totalCount() {
             return (this.sites || []).length;
@@ -1550,6 +1583,7 @@ function sitesAdmin(initialSites) {
             this.filterText = '';
             this.filterCorporate = 'all';
             this.filterFloors = 'all';
+            this.syncFiltersToUrl();
         },
 
         matchesSite(name, countryCode, notCorporate, floorCount) {
@@ -1650,6 +1684,12 @@ function domainsAdmin(initialDomains) {
     if (teamsEl && teamsEl.textContent) {
         try { allTeams = JSON.parse(teamsEl.textContent); } catch (e) { }
     }
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawManagers = urlParams.get('managers') || 'all';
+    const initialManagers = ['all', 'with', 'empty'].includes(rawManagers) ? rawManagers : 'all';
+    const rawTeams = urlParams.get('teams') || 'all';
+    const initialTeams = ['all', 'with', 'empty'].includes(rawTeams) ? rawTeams : 'all';
+
     return {
         domains: domains || [],
         showModal: false,
@@ -1658,6 +1698,76 @@ function domainsAdmin(initialDomains) {
         managerSearch: '',
         teamSearch: '',
         formError: '',
+        filterText: urlParams.get('q') || '',
+        filterManagers: initialManagers,
+        filterTeams: initialTeams,
+
+        init() {
+            this.$watch('filterText', () => this.syncFiltersToUrl());
+            this.$watch('filterManagers', () => this.syncFiltersToUrl());
+            this.$watch('filterTeams', () => this.syncFiltersToUrl());
+        },
+
+        syncFiltersToUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (this.filterText) {
+                params.set('q', this.filterText);
+            } else {
+                params.delete('q');
+            }
+            if (this.filterManagers && this.filterManagers !== 'all') {
+                params.set('managers', this.filterManagers);
+            } else {
+                params.delete('managers');
+            }
+            if (this.filterTeams && this.filterTeams !== 'all') {
+                params.set('teams', this.filterTeams);
+            } else {
+                params.delete('teams');
+            }
+            const qs = params.toString();
+            const nextUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+            window.history.replaceState(null, '', nextUrl);
+        },
+
+        get totalCount() {
+            return (this.domains || []).length;
+        },
+
+        get filteredCount() {
+            return (this.domains || []).filter(d => this.matchesDomain(d)).length;
+        },
+
+        resetFilters() {
+            this.filterText = '';
+            this.filterManagers = 'all';
+            this.filterTeams = 'all';
+            this.syncFiltersToUrl();
+        },
+
+        matchesDomain(domainOrId) {
+            let d = domainOrId;
+            if (typeof domainOrId === 'number') {
+                d = (this.domains || []).find(item => item && item.Domain && item.Domain.id === domainOrId);
+            }
+            if (!d || !d.Domain) return true;
+            const managers = d.Managers || [];
+            const teams = d.Teams || [];
+            const q = this.filterText.trim().toLowerCase();
+            if (q) {
+                const nameMatch = (d.Domain.name || '').toLowerCase().includes(q);
+                const mgrMatch = managers.some(u =>
+                    (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)
+                );
+                const teamMatch = teams.some(t => (t.name || '').toLowerCase().includes(q));
+                if (!nameMatch && !mgrMatch && !teamMatch) return false;
+            }
+            if (this.filterManagers === 'with' && managers.length === 0) return false;
+            if (this.filterManagers === 'empty' && managers.length > 0) return false;
+            if (this.filterTeams === 'with' && teams.length === 0) return false;
+            if (this.filterTeams === 'empty' && teams.length > 0) return false;
+            return true;
+        },
 
         userName(id) {
             const u = (allUsers || []).find(u => u.id === id);
@@ -1801,6 +1911,16 @@ function envVarsAdmin(initialVars) {
 // Admin: Status management
 // ============================================================
 function statusAdmin(initialStatuses) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawBillable = urlParams.get('billable') || 'all';
+    const initialBillable = ['all', '1', '0'].includes(rawBillable) ? rawBillable : 'all';
+    const rawOnSite = urlParams.get('on_site') || 'all';
+    const initialOnSite = ['all', '1', '0'].includes(rawOnSite) ? rawOnSite : 'all';
+    const rawEnabled = urlParams.get('enabled') || 'all';
+    const initialEnabled = ['all', '1', '0'].includes(rawEnabled) ? rawEnabled : 'all';
+    const rawShowAs = urlParams.get('show_as') || 'all';
+    const initialShowAs = ['all', 'workingElsewhere', 'oof', 'busy', 'free', 'tentative', 'none'].includes(rawShowAs) ? rawShowAs : 'all';
+
     return {
         statuses: initialStatuses || [],
         newName: '',
@@ -1811,11 +1931,51 @@ function statusAdmin(initialStatuses) {
         newShowAs: 'none',
         createError: '',
         showCreateModal: false,
-        filterText: '',
-        filterBillable: 'all',
-        filterOnSite: 'all',
-        filterEnabled: 'all',
-        filterShowAs: 'all',
+        filterText: urlParams.get('q') || '',
+        filterBillable: initialBillable,
+        filterOnSite: initialOnSite,
+        filterEnabled: initialEnabled,
+        filterShowAs: initialShowAs,
+
+        init() {
+            this.$watch('filterText', () => this.syncFiltersToUrl());
+            this.$watch('filterBillable', () => this.syncFiltersToUrl());
+            this.$watch('filterOnSite', () => this.syncFiltersToUrl());
+            this.$watch('filterEnabled', () => this.syncFiltersToUrl());
+            this.$watch('filterShowAs', () => this.syncFiltersToUrl());
+        },
+
+        syncFiltersToUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (this.filterText) {
+                params.set('q', this.filterText);
+            } else {
+                params.delete('q');
+            }
+            if (this.filterBillable && this.filterBillable !== 'all') {
+                params.set('billable', this.filterBillable);
+            } else {
+                params.delete('billable');
+            }
+            if (this.filterOnSite && this.filterOnSite !== 'all') {
+                params.set('on_site', this.filterOnSite);
+            } else {
+                params.delete('on_site');
+            }
+            if (this.filterEnabled && this.filterEnabled !== 'all') {
+                params.set('enabled', this.filterEnabled);
+            } else {
+                params.delete('enabled');
+            }
+            if (this.filterShowAs && this.filterShowAs !== 'all') {
+                params.set('show_as', this.filterShowAs);
+            } else {
+                params.delete('show_as');
+            }
+            const qs = params.toString();
+            const nextUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+            window.history.replaceState(null, '', nextUrl);
+        },
 
         get totalCount() {
             return this.statuses.length;
@@ -1831,6 +1991,7 @@ function statusAdmin(initialStatuses) {
             this.filterOnSite = 'all';
             this.filterEnabled = 'all';
             this.filterShowAs = 'all';
+            this.syncFiltersToUrl();
         },
 
         openCreateModal() {
