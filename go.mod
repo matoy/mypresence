@@ -1,6 +1,6 @@
 module github.com/matoy/mypresence
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/crewjam/saml v0.6.3
