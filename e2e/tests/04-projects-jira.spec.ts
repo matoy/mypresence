@@ -75,12 +75,37 @@ test.describe('04 - Manual Teams Mode, Jira Ticket Selection & Reports', () => {
     await page.goto('/admin/projects-report?year=2026&month=12');
     await expect(page.locator('h1')).toBeVisible();
 
-    // Verify synthetic activities report view, Jira drill-down, Domain/CC filter, sorting & no horizontal scrollbar
+    // Verify synthetic activities report view, EPIC consolidated summary, Jira drill-down, filters, sorting & no horizontal scrollbar
     await page.goto(`/admin/projects-report?view=activities&team=${team.id}&year=2026&month=12`);
     await expect(page.locator('#activities-kpi-cards')).toBeVisible();
+    await expect(page.locator('#jira-epics-summary')).toBeVisible();
+    await expect(page.locator('#jira-epics-summary')).toContainText('PRJ-100');
+    await expect(page.locator('#jira-epics-summary')).toContainText('Programme Modernisation 2026');
     await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-100');
     await expect(page.locator('#jira-tickets-summary')).toContainText('Data Platform');
     await expect(page.locator('#collaborators-summary')).toContainText('Alice');
+
+    // Expand PRJ-100 row in #jira-epics-summary -> shows child ticket PRJ-101
+    const epicRow = page.locator('#jira-epics-summary tbody tr', { hasText: 'PRJ-100' }).first();
+    await epicRow.click();
+    await expect(page.locator('#jira-epics-summary')).toContainText('PRJ-101');
+
+    // EPIC filter dropdown contains "PRJ-100" and filters + persists in URL
+    const epicSelect = page.locator('#filter-epic');
+    await expect(epicSelect).toContainText('PRJ-100');
+    await epicSelect.selectOption('PRJ-100');
+    await expect(page).toHaveURL(/epic=PRJ-100/);
+    await page.reload();
+    await expect(epicSelect).toHaveValue('PRJ-100');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await epicSelect.selectOption('');
+    await expect(page).not.toHaveURL(/epic=/);
+
+    // Filtering by EPIC key in Reference search also shows child tickets
+    await page.locator('#filter-reference').fill('PRJ-100');
+    await expect(page.locator('#jira-tickets-summary')).toContainText('PRJ-101');
+    await page.locator('#filter-reference').fill('');
 
     // Domain/CC filter dropdown contains "Data Platform" and filters + persists in URL
     const domainCCSelect = page.locator('#filter-domain-cc');

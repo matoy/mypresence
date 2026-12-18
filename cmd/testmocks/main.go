@@ -70,11 +70,14 @@ type MockO365Event struct {
 
 // MockJiraIssue defines a mock Jira ticket returned by search/jql.
 type MockJiraIssue struct {
-	Project   string `json:"project"`
-	Key       string `json:"key"`
-	Summary   string `json:"summary"`
-	DomainCC  string `json:"domain_cc,omitempty"`
-	IssueType string `json:"issue_type,omitempty"`
+	Project         string `json:"project"`
+	Key             string `json:"key"`
+	Summary         string `json:"summary"`
+	DomainCC        string `json:"domain_cc,omitempty"`
+	IssueType       string `json:"issue_type,omitempty"`
+	ParentKey       string `json:"parent_key,omitempty"`
+	ParentSummary   string `json:"parent_summary,omitempty"`
+	ParentIssueType string `json:"parent_issue_type,omitempty"`
 }
 
 // MockJiraRequest records a call made to mock Jira search/jql.
@@ -148,8 +151,9 @@ func (s *State) resetLocked() {
 	s.o365Tokens = 0
 	s.o365Events = make(map[string]*MockO365Event)
 	s.jiraIssues = []MockJiraIssue{
-		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16", DomainCC: "Data Platform", IssueType: "Improvement"},
-		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID", DomainCC: "Security", IssueType: "Story"},
+		{Project: "PRJ", Key: "PRJ-100", Summary: "Programme Modernisation 2026", DomainCC: "Data Platform", IssueType: "Epic"},
+		{Project: "PRJ", Key: "PRJ-101", Summary: "Migration PostgreSQL 16", DomainCC: "Data Platform", IssueType: "Improvement", ParentKey: "PRJ-100", ParentSummary: "Programme Modernisation 2026", ParentIssueType: "Epic"},
+		{Project: "PRJ", Key: "PRJ-102", Summary: "Sécurisation SSO Entra ID", DomainCC: "Security", IssueType: "Story", ParentKey: "PRJ-100", ParentSummary: "Programme Modernisation 2026", ParentIssueType: "Epic"},
 		{Project: "PRJ", Key: "PRJ-201", Summary: "Automatisation recette E2E", DomainCC: "QA & DevOps", IssueType: "Task"},
 		{Project: "OPS", Key: "OPS-11", Summary: "Observabilité & Alertes", DomainCC: "Infrastructure", IssueType: "Bug"},
 	}
@@ -555,6 +559,19 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 				}
 				if is.DomainCC != "" {
 					fields["customfield_12304"] = map[string]string{"value": is.DomainCC}
+				}
+				if is.ParentKey != "" {
+					pType := is.ParentIssueType
+					if pType == "" {
+						pType = "Epic"
+					}
+					fields["parent"] = map[string]interface{}{
+						"key": is.ParentKey,
+						"fields": map[string]interface{}{
+							"summary":   is.ParentSummary,
+							"issuetype": map[string]string{"name": pType},
+						},
+					}
 				}
 				issues = append(issues, map[string]interface{}{
 					"key":    is.Key,

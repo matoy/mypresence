@@ -188,6 +188,8 @@ type activityRequestBody struct {
 	JiraTitle     string  `json:"jira_title"`
 	JiraDomainCC  string  `json:"jira_domain_cc"`
 	JiraIssueType string  `json:"jira_issue_type"`
+	JiraEpicKey   string  `json:"jira_epic_key"`
+	JiraEpicTitle string  `json:"jira_epic_title"`
 	Comment       string  `json:"comment"`
 	Percentage    float64 `json:"percentage"`
 }
@@ -215,13 +217,17 @@ func (h *ProjectsHandler) CreateProjectActivity(w http.ResponseWriter, r *http.R
 	jiraTitle := req.JiraTitle
 	jiraDomainCC := req.JiraDomainCC
 	jiraIssueType := req.JiraIssueType
+	jiraEpicKey := req.JiraEpicKey
+	jiraEpicTitle := req.JiraEpicTitle
 	if req.ActivityType != models.ActivityTypeJira {
 		jiraKey = ""
 		jiraTitle = ""
 		jiraDomainCC = ""
 		jiraIssueType = ""
+		jiraEpicKey = ""
+		jiraEpicTitle = ""
 	}
-	id, err := h.DB.CreateProjectActivityWithMetadata(user.ID, req.Date, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, req.Comment, req.Percentage)
+	id, err := h.DB.CreateProjectActivityWithFullMetadata(user.ID, req.Date, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, jiraEpicKey, jiraEpicTitle, req.Comment, req.Percentage)
 	if err != nil {
 		slog.Error("project.activity.create", "error", err)
 		metrics.ProjectOpsTotal.WithLabelValues("activity_create", "failure").Inc()
@@ -273,13 +279,17 @@ func (h *ProjectsHandler) UpdateProjectActivity(w http.ResponseWriter, r *http.R
 	jiraTitle := req.JiraTitle
 	jiraDomainCC := req.JiraDomainCC
 	jiraIssueType := req.JiraIssueType
+	jiraEpicKey := req.JiraEpicKey
+	jiraEpicTitle := req.JiraEpicTitle
 	if req.ActivityType != models.ActivityTypeJira {
 		jiraKey = ""
 		jiraTitle = ""
 		jiraDomainCC = ""
 		jiraIssueType = ""
+		jiraEpicKey = ""
+		jiraEpicTitle = ""
 	}
-	if err := h.DB.UpdateProjectActivityWithMetadata(id, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, req.Comment, req.Percentage); err != nil {
+	if err := h.DB.UpdateProjectActivityWithFullMetadata(id, req.ActivityType, jiraKey, jiraTitle, jiraDomainCC, jiraIssueType, jiraEpicKey, jiraEpicTitle, req.Comment, req.Percentage); err != nil {
 		slog.Error("project.activity.update", "error", err)
 		metrics.ProjectOpsTotal.WithLabelValues("activity_update", "failure").Inc()
 		jsonError(w, "Server error", http.StatusInternalServerError)
@@ -360,11 +370,15 @@ func (h *ProjectsHandler) SetDayActivities(w http.ResponseWriter, r *http.Reques
 		jiraTitle := a.JiraTitle
 		jiraDomainCC := a.JiraDomainCC
 		jiraIssueType := a.JiraIssueType
+		jiraEpicKey := a.JiraEpicKey
+		jiraEpicTitle := a.JiraEpicTitle
 		if a.ActivityType != models.ActivityTypeJira {
 			jiraKey = ""
 			jiraTitle = ""
 			jiraDomainCC = ""
 			jiraIssueType = ""
+			jiraEpicKey = ""
+			jiraEpicTitle = ""
 		}
 		toCreate = append(toCreate, models.ProjectActivity{
 			UserID:        user.ID,
@@ -374,6 +388,8 @@ func (h *ProjectsHandler) SetDayActivities(w http.ResponseWriter, r *http.Reques
 			JiraTitle:     jiraTitle,
 			JiraDomainCC:  jiraDomainCC,
 			JiraIssueType: jiraIssueType,
+			JiraEpicKey:   jiraEpicKey,
+			JiraEpicTitle: jiraEpicTitle,
 			Comment:       a.Comment,
 			Percentage:    a.Percentage,
 		})
@@ -794,6 +810,7 @@ func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.Proj
 	type needFlags struct {
 		dcc       bool
 		issueType bool
+		epic      bool
 	}
 	needByKey := make(map[string]needFlags)
 	var missingKeys []string
@@ -807,7 +824,8 @@ func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.Proj
 		}
 		wantDCC := strings.TrimSpace(a.JiraDomainCC) == "" && !h.isMetadataFieldMissed(k+"|dcc", now)
 		wantType := strings.TrimSpace(a.JiraIssueType) == "" && !h.isMetadataFieldMissed(k+"|type", now)
-		if !wantDCC && !wantType {
+		wantEpic := strings.TrimSpace(a.JiraEpicKey) == "" && !h.isMetadataFieldMissed(k+"|epic", now)
+		if !wantDCC && !wantType && !wantEpic {
 			continue
 		}
 		cur, exists := needByKey[k]
@@ -816,6 +834,7 @@ func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.Proj
 		}
 		cur.dcc = cur.dcc || wantDCC
 		cur.issueType = cur.issueType || wantType
+		cur.epic = cur.epic || wantEpic
 		needByKey[k] = cur
 	}
 	if len(missingKeys) == 0 {
@@ -851,6 +870,15 @@ func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.Proj
 				h.jiraDomainCCMiss.Store(k+"|type", now)
 			}
 		}
+		if flags.epic {
+			if ok && strings.TrimSpace(tk.EpicKey) != "" {
+				rec.EpicKey = tk.EpicKey
+				rec.EpicTitle = tk.EpicTitle
+				hasAny = true
+			} else {
+				h.jiraDomainCCMiss.Store(k+"|epic", now)
+			}
+		}
 		if hasAny {
 			rec.Key = k
 			toPersist[k] = rec
@@ -870,6 +898,12 @@ func (h *ProjectsHandler) enrichAndBackfillJiraMetadata(activities []models.Proj
 		}
 		if strings.TrimSpace(activities[i].JiraIssueType) == "" && strings.TrimSpace(tk.IssueType) != "" {
 			activities[i].JiraIssueType = tk.IssueType
+		}
+		if strings.TrimSpace(activities[i].JiraEpicKey) == "" && strings.TrimSpace(tk.EpicKey) != "" {
+			activities[i].JiraEpicKey = tk.EpicKey
+			activities[i].JiraEpicTitle = tk.EpicTitle
+		} else if strings.TrimSpace(activities[i].JiraEpicTitle) == "" && strings.TrimSpace(tk.EpicTitle) != "" && strings.TrimSpace(activities[i].JiraEpicKey) == strings.TrimSpace(tk.EpicKey) {
+			activities[i].JiraEpicTitle = tk.EpicTitle
 		}
 		if activities[i].JiraTitle == "" && tk.Title != "" {
 			activities[i].JiraTitle = tk.Title

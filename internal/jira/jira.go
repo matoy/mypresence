@@ -43,6 +43,7 @@ func NewClient(baseURL, email, cloudID, token string) *Client {
 const (
 	issueTypeField = "issuetype"
 	domainCCField  = "customfield_12304"
+	parentField    = "parent"
 )
 
 type searchResponse struct {
@@ -52,6 +53,13 @@ type searchResponse struct {
 			Summary          string          `json:"summary"`
 			IssueType        json.RawMessage `json:"issuetype"`
 			CustomField12304 json.RawMessage `json:"customfield_12304"`
+			Parent           *struct {
+				Key    string `json:"key"`
+				Fields struct {
+					Summary   string          `json:"summary"`
+					IssueType json.RawMessage `json:"issuetype"`
+				} `json:"fields"`
+			} `json:"parent"`
 		} `json:"fields"`
 	} `json:"issues"`
 	NextPageToken string `json:"nextPageToken"`
@@ -127,28 +135,125 @@ func isValidJiraKey(k string) bool {
 	return true
 }
 
+func isEpicIssueType(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if low == "" {
+		return false
+	}
+	return low == "epic" || strings.HasPrefix(low, "epic (") || strings.HasPrefix(low, "epic ")
+}
+
+func extractIssueType(raw json.RawMessage) (string, bool) {
+	name := extractCustomFieldValue(raw)
+	if isEpicIssueType(name) {
+		return name, true
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed != "" && trimmed != "null" && strings.HasPrefix(trimmed, "{") {
+		var meta struct {
+			HierarchyLevel *int `json:"hierarchyLevel"`
+		}
+		if err := json.Unmarshal(raw, &meta); err == nil && meta.HierarchyLevel != nil && *meta.HierarchyLevel >= 1 {
+			return name, true
+		}
+	}
+	return name, false
+}
+
 // searchAllPages runs a paginated Jira JQL query up to maxSearchPages and returns
-// every matching ticket with summary and Domain/CC extracted.
+// every matching ticket with summary, IssueType, Domain/CC, and resolved Epic extracted.
+// For sub-tasks or multi-level hierarchies where the direct parent is not yet an Epic,
+// it performs a single batched lookup on unresolved intermediate parent keys.
 func (c *Client) searchAllPages(jql string) ([]models.JiraTicket, error) {
+	tickets, intermediateParents, err := c.searchAllPagesRaw(jql)
+	if err != nil {
+		return nil, err
+	}
+	if len(intermediateParents) == 0 {
+		return tickets, nil
+	}
+
+	resolved := make(map[string]models.JiraTicket, len(tickets))
+	for _, tk := range tickets {
+		resolved[tk.Key] = tk
+	}
+
+	var needFetch []string
+	seenFetch := make(map[string]bool)
+	for _, pKey := range intermediateParents {
+		if _, alreadyInBatch := resolved[pKey]; alreadyInBatch || seenFetch[pKey] || !isValidJiraKey(pKey) {
+			continue
+		}
+		seenFetch[pKey] = true
+		needFetch = append(needFetch, pKey)
+	}
+	if len(needFetch) > 0 {
+		parentTickets, err := c.fetchTicketsRawByKeys(needFetch)
+		if err != nil {
+			slog.Warn("jira.parent_epic_lookup", "error", err, "keys_count", len(needFetch))
+		} else {
+			for k, pTk := range parentTickets {
+				resolved[k] = pTk
+			}
+		}
+	}
+
+	for i := range tickets {
+		if tickets[i].EpicKey != "" {
+			continue
+		}
+		pKey, ok := intermediateParents[tickets[i].Key]
+		if !ok {
+			continue
+		}
+		if parentTk, hasParent := resolved[pKey]; hasParent && parentTk.EpicKey != "" {
+			tickets[i].EpicKey = parentTk.EpicKey
+			tickets[i].EpicTitle = parentTk.EpicTitle
+		}
+	}
+
+	return tickets, nil
+}
+
+func (c *Client) searchAllPagesRaw(jql string) ([]models.JiraTicket, map[string]string, error) {
 	tickets := make([]models.JiraTicket, 0)
+	intermediateParents := make(map[string]string)
 	pageToken := ""
 	withDomainCC := 0
 	for page := 0; page < maxSearchPages; page++ {
 		parsed, err := c.searchPage(jql, pageToken)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, issue := range parsed.Issues {
-			issueType := extractCustomFieldValue(issue.Fields.IssueType)
+			issueType, selfIsEpic := extractIssueType(issue.Fields.IssueType)
 			domainCC := extractCustomFieldValue(issue.Fields.CustomField12304)
 			if domainCC != "" {
 				withDomainCC++
+			}
+			var epicKey, epicTitle string
+			if selfIsEpic {
+				epicKey = strings.TrimSpace(issue.Key)
+				epicTitle = strings.TrimSpace(issue.Fields.Summary)
+			} else if issue.Fields.Parent != nil {
+				pKey := strings.TrimSpace(issue.Fields.Parent.Key)
+				if pKey != "" {
+					_, parentIsEpic := extractIssueType(issue.Fields.Parent.Fields.IssueType)
+					if parentIsEpic {
+						epicKey = pKey
+						epicTitle = strings.TrimSpace(issue.Fields.Parent.Fields.Summary)
+					} else {
+						intermediateParents[issue.Key] = pKey
+					}
+				}
 			}
 			tickets = append(tickets, models.JiraTicket{
 				Key:       issue.Key,
 				Title:     issue.Fields.Summary,
 				DomainCC:  domainCC,
 				IssueType: issueType,
+				EpicKey:   epicKey,
+				EpicTitle: epicTitle,
 			})
 		}
 		if parsed.IsLast || parsed.NextPageToken == "" {
@@ -157,7 +262,30 @@ func (c *Client) searchAllPages(jql string) ([]models.JiraTicket, error) {
 		pageToken = parsed.NextPageToken
 	}
 	slog.Info("jira.search_result", "count", len(tickets), "with_domain_cc", withDomainCC)
-	return tickets, nil
+	return tickets, intermediateParents, nil
+}
+
+func (c *Client) fetchTicketsRawByKeys(valid []string) (map[string]models.JiraTicket, error) {
+	result := make(map[string]models.JiraTicket, len(valid))
+	for start := 0; start < len(valid); start += keyBatchSize {
+		end := start + keyBatchSize
+		if end > len(valid) {
+			end = len(valid)
+		}
+		quoted := make([]string, 0, end-start)
+		for _, k := range valid[start:end] {
+			quoted = append(quoted, fmt.Sprintf("%q", k))
+		}
+		jql := "key in (" + strings.Join(quoted, ",") + ")"
+		tickets, _, err := c.searchAllPagesRaw(jql)
+		if err != nil {
+			return nil, err
+		}
+		for _, tk := range tickets {
+			result[tk.Key] = tk
+		}
+	}
+	return result, nil
 }
 
 // SearchRecentTickets returns all tickets from the given Jira project key that
@@ -217,9 +345,9 @@ func (c *Client) searchPage(jql, pageToken string) (*searchResponse, error) {
 	if pageToken != "" {
 		params.Set("nextPageToken", pageToken)
 	}
-	// Pass literal comma in fields=summary,issuetype,customfield_12304 (not %2C) to match
+	// Pass literal comma in fields=summary,issuetype,customfield_12304,parent (not %2C) to match
 	// Jira Cloud gateway query expectations.
-	rawQuery := "fields=summary," + issueTypeField + "," + domainCCField + "&" + params.Encode()
+	rawQuery := "fields=summary," + issueTypeField + "," + domainCCField + "," + parentField + "&" + params.Encode()
 
 	var reqURL string
 	if c.CloudID != "" {

@@ -202,6 +202,19 @@
                         </template>
                     </select>
                 </div>
+                <div class="flex-1 min-w-[170px]">
+                    <label for="filter-epic" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.jira_epic"}}</label>
+                    <select id="filter-epic" x-model="filterEpic" @change="syncFiltersToURL()"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/50 text-sm">
+                        <option value="">{{index $.T "projects.report.all"}}</option>
+                        <template x-if="hasEmptyEpic || filterEpic === '__empty__'">
+                            <option value="__empty__" :selected="filterEpic === '__empty__'">{{index $.T "projects.report.jira_epic_empty"}}</option>
+                        </template>
+                        <template x-for="ep in availableEpics" :key="ep.key">
+                            <option :value="ep.key" :selected="filterEpic === ep.key" x-text="ep.label"></option>
+                        </template>
+                    </select>
+                </div>
                 <div class="flex-1 min-w-[160px]">
                     <label for="filter-reference" class="block text-xs font-medium text-gray-500 mb-1">{{index $.T "projects.report.activity_reference"}}</label>
                     <input type="text" id="filter-reference" x-model="filterRef" @input="syncFiltersToURL()"
@@ -393,6 +406,185 @@
                 </div>
             </div>
 
+            <!-- Block 2a: Consolidated Summary by EPIC with Child Tickets Drill-Down -->
+            <div x-show="jiraEpics.length > 0" x-cloak
+                 class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="jira-epics-summary">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-gray-800">{{index $.T "projects.report.jira_epics_title"}}</h2>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-semibold"
+                              x-text="jiraEpics.length"></span>
+                    </div>
+                    <span class="text-xs font-medium text-gray-500"
+                          x-text="formatDays(summary.jira.days) + ' (' + formatPct(summary.jira.pct) + ')'"></span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+                            <tr>
+                                <th class="px-4 py-2.5 text-left w-8"></th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'key')">
+                                    <button type="button" @click="sortEpicsBy('key')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.jira_epic_key"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'key' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'key' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'title')">
+                                    <button type="button" @click="sortEpicsBy('title')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.jira_epic_title"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'title' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'title' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-center" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'ticketCount')">
+                                    <button type="button" @click="sortEpicsBy('ticketCount')" class="inline-flex items-center justify-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.tickets_count"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'ticketCount' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'ticketCount' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-center" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'contributorsCount')">
+                                    <button type="button" @click="sortEpicsBy('contributorsCount')" class="inline-flex items-center justify-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.contributors"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'contributorsCount' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'contributorsCount' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'days')">
+                                    <button type="button" @click="sortEpicsBy('days')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.days_col"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'days' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'days' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'pctOfTotal')">
+                                    <button type="button" @click="sortEpicsBy('pctOfTotal')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_col"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'pctOfTotal' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'pctOfTotal' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right" :aria-sort="ariaSort(epicSortCol, epicSortDir, 'pctOfJira')">
+                                    <button type="button" @click="sortEpicsBy('pctOfJira')" class="inline-flex items-center justify-end gap-1 font-semibold uppercase hover:text-gray-800 transition ml-auto">
+                                        <span>{{index $.T "projects.report.share_jira_col"}}</span>
+                                        <span class="text-[10px]" :class="epicSortCol === 'pctOfJira' ? 'text-primary' : 'opacity-30'" x-text="epicSortCol === 'pctOfJira' ? (epicSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-right"></th>
+                            </tr>
+                        </thead>
+                        <template x-for="ep in jiraEpics" :key="ep.filterValue">
+                            <tbody class="border-t border-gray-100">
+                                <tr @click="toggleEpicExpand(ep.filterValue)"
+                                    :class="ep.isEmpty ? 'bg-gray-50/40 hover:bg-gray-50' : (filterEpic === ep.filterValue ? 'bg-violet-50/70 hover:bg-violet-50' : 'hover:bg-gray-50')"
+                                    class="cursor-pointer transition">
+                                    <td class="px-4 py-2.5 text-gray-400">
+                                        <svg class="h-4 w-4 transition-transform"
+                                             :class="expandedEpics[ep.filterValue] ? 'rotate-90 text-gray-700' : ''"
+                                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                        </svg>
+                                    </td>
+                                    <td class="px-4 py-2.5 font-mono text-xs font-semibold whitespace-nowrap">
+                                        <button type="button"
+                                                x-show="!ep.isEmpty && jiraBaseURL"
+                                                @click.stop="openJira(ep.key)"
+                                                class="text-violet-700 hover:underline"
+                                                x-text="ep.key"></button>
+                                        <span x-show="!ep.isEmpty && !jiraBaseURL" class="text-violet-800" x-text="ep.key"></span>
+                                        <span x-show="ep.isEmpty" class="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-sans font-medium">{{index $.T "projects.report.jira_epic_empty"}}</span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-gray-800 font-medium" x-text="ep.isEmpty ? '—' : (ep.title || '—')"></td>
+                                    <td class="px-4 py-2.5 text-center">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-violet-50 text-violet-700"
+                                              x-text="ep.ticketCount"></span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-center">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700"
+                                              x-text="ep.contributorsCount"></span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap" x-text="formatDays(ep.days)"></td>
+                                    <td class="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap" x-text="formatPct(ep.pctOfTotal)"></td>
+                                    <td class="px-4 py-2.5 text-right text-violet-700 font-medium whitespace-nowrap" x-text="formatPct(ep.pctOfJira)"></td>
+                                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                        <button type="button"
+                                                @click.stop="toggleEpicFilter(ep.filterValue)"
+                                                :class="filterEpic === ep.filterValue ? 'bg-violet-600 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'"
+                                                class="text-xs px-2 py-1 rounded transition">
+                                            {{index $.T "projects.report.filter_this_epic"}}
+                                        </button>
+                                    </td>
+                                </tr>
+                                <!-- EPIC children drill-down row -->
+                                <tr x-show="expandedEpics[ep.filterValue]" x-cloak class="bg-gray-50/70">
+                                    <td colspan="9" class="px-6 py-4">
+                                        <div class="space-y-3">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span class="text-xs font-semibold text-gray-500 uppercase">{{index $.T "projects.report.contributors"}} :</span>
+                                                    <template x-for="u in ep.byUser" :key="u.userId + ':' + u.userName">
+                                                        <button type="button" @click="toggleUserFilter(u.userName)"
+                                                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-white border border-gray-200 hover:border-gray-300 text-gray-700 shadow-sm transition">
+                                                            <span class="font-medium" x-text="u.userName"></span>
+                                                            <span class="text-violet-700 font-bold" x-text="formatDays(u.days)"></span>
+                                                            <span class="text-gray-400" x-text="'(' + u.entriesCount + ')'"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                                <span class="text-xs font-semibold text-gray-500 uppercase" x-text="'{{index $.T "projects.report.epic_children_title"}} (' + ep.children.length + ')'"></span>
+                                            </div>
+                                            <div class="overflow-x-auto bg-white rounded-lg border border-gray-200">
+                                                <table class="w-full text-xs">
+                                                    <thead class="bg-gray-50 text-gray-500 uppercase">
+                                                        <tr>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.jira_key"}}</th>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.jira_title"}}</th>
+                                                            <th class="px-3 py-1.5 text-left">{{index $.T "projects.report.jira_issue_type"}}</th>
+                                                            <th class="px-3 py-1.5 text-center">{{index $.T "projects.report.contributors"}}</th>
+                                                            <th class="px-3 py-1.5 text-right">{{index $.T "projects.report.days_col"}}</th>
+                                                            <th class="px-3 py-1.5 text-right">% EPIC</th>
+                                                            <th class="px-3 py-1.5 text-right"></th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-gray-100">
+                                                        <template x-for="child in ep.children" :key="child.key">
+                                                            <tr class="hover:bg-gray-50">
+                                                                <td class="px-3 py-1.5 font-mono font-semibold whitespace-nowrap">
+                                                                    <button type="button"
+                                                                            x-show="jiraBaseURL && child.key !== '—'"
+                                                                            @click.stop="openJira(child.key)"
+                                                                            class="text-primary hover:underline"
+                                                                            x-text="child.key"></button>
+                                                                    <span x-show="!jiraBaseURL || child.key === '—'" class="text-gray-800" x-text="child.key"></span>
+                                                                </td>
+                                                                <td class="px-3 py-1.5 text-gray-800">
+                                                                    <span x-text="child.title || '—'"></span>
+                                                                    <span x-show="child.isDirect" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-medium">{{index $.T "projects.report.epic_direct_badge"}}</span>
+                                                                </td>
+                                                                <td class="px-3 py-1.5 whitespace-nowrap">
+                                                                    <span x-show="child.issueType" :class="issueTypeColor(child.issueType, 0).badge" class="inline-flex items-center px-2 py-0.5 rounded-full font-medium" x-text="child.issueType"></span>
+                                                                    <span x-show="!child.issueType" class="text-gray-400">—</span>
+                                                                </td>
+                                                                <td class="px-3 py-1.5 text-center text-gray-700 font-medium" x-text="child.contributorsCount"></td>
+                                                                <td class="px-3 py-1.5 text-right font-bold text-gray-900 whitespace-nowrap" x-text="formatDays(child.days)"></td>
+                                                                <td class="px-3 py-1.5 text-right text-violet-700 font-medium whitespace-nowrap" x-text="formatPct(child.pctOfEpic)"></td>
+                                                                <td class="px-3 py-1.5 text-right whitespace-nowrap">
+                                                                    <button type="button"
+                                                                            x-show="child.key !== '—'"
+                                                                            @click.stop="filterOnTicket(child.key)"
+                                                                            class="text-[11px] px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 transition">
+                                                                        {{index $.T "projects.report.filter_this_ticket"}}
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        </template>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </template>
+                    </table>
+                </div>
+            </div>
+
             <!-- Block 2: Aggregated Jira Tickets Table with Drill-Down -->
             <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-100" id="jira-tickets-summary">
                 <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
@@ -428,6 +620,12 @@
                                     <button type="button" @click="sortJiraBy('issueType')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
                                         <span>{{index $.T "projects.report.jira_issue_type"}}</span>
                                         <span class="text-[10px]" :class="jiraSortCol === 'issueType' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'issueType' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
+                                    </button>
+                                </th>
+                                <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'epicKey')">
+                                    <button type="button" @click="sortJiraBy('epicKey')" class="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800 transition">
+                                        <span>{{index $.T "projects.report.jira_epic"}}</span>
+                                        <span class="text-[10px]" :class="jiraSortCol === 'epicKey' ? 'text-primary' : 'opacity-30'" x-text="jiraSortCol === 'epicKey' ? (jiraSortDir === 'asc' ? '↑' : '↓') : '↕'"></span>
                                     </button>
                                 </th>
                                 <th class="px-4 py-2.5 text-left" :aria-sort="ariaSort(jiraSortCol, jiraSortDir, 'domainCC')">
@@ -487,6 +685,15 @@
                                         <span x-show="ticket.issueType" :class="issueTypeColor(ticket.issueType, 0).badge" class="inline-flex items-center px-2 py-0.5 rounded-full font-medium" x-text="ticket.issueType"></span>
                                         <span x-show="!ticket.issueType" class="text-gray-400">—</span>
                                     </td>
+                                    <td class="px-4 py-2.5 text-xs whitespace-nowrap">
+                                        <button type="button"
+                                                x-show="ticket.epicKey"
+                                                @click.stop="toggleEpicFilter(ticket.epicKey)"
+                                                :title="ticket.epicTitle ? (ticket.epicKey + ' — ' + ticket.epicTitle) : ticket.epicKey"
+                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-700 font-medium transition max-w-[160px] truncate"
+                                                x-text="ticket.epicKey"></button>
+                                        <span x-show="!ticket.epicKey" class="text-gray-400">—</span>
+                                    </td>
                                     <td class="px-4 py-2.5 text-gray-600 text-xs">
                                         <span x-show="ticket.domainCC" class="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium" x-text="ticket.domainCC"></span>
                                         <span x-show="!ticket.domainCC" class="text-gray-400">—</span>
@@ -510,7 +717,7 @@
                                 </tr>
                                 <!-- Drill-down row -->
                                 <tr x-show="expandedTickets[ticket.key]" x-cloak class="bg-gray-50/70">
-                                    <td colspan="10" class="px-6 py-4">
+                                    <td colspan="11" class="px-6 py-4">
                                         <div class="space-y-3">
                                             <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <div class="flex flex-wrap items-center gap-2">
@@ -659,13 +866,14 @@
                     <table class="w-full table-fixed text-sm" id="team-activities-table">
                         <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
                             <tr>
-                                <th class="w-[15%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.user"}}</th>
-                                <th class="w-[11%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.date"}}</th>
-                                <th class="w-[12%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_type"}}</th>
-                                <th class="w-[11%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.jira_issue_type"}}</th>
-                                <th class="w-[23%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_reference"}}</th>
-                                <th class="w-[17%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.manual.comments"}}</th>
-                                <th class="w-[11%] px-2 sm:px-3 py-2 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
+                                <th class="w-[13%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.user"}}</th>
+                                <th class="w-[10%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.date"}}</th>
+                                <th class="w-[10%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_type"}}</th>
+                                <th class="w-[10%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.jira_issue_type"}}</th>
+                                <th class="w-[11%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.jira_epic"}}</th>
+                                <th class="w-[21%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.report.activity_reference"}}</th>
+                                <th class="w-[15%] px-2 sm:px-3 py-2 text-left">{{index $.T "projects.manual.comments"}}</th>
+                                <th class="w-[10%] px-2 sm:px-3 py-2 text-right">{{index $.T "projects.report.activity_percentage"}}</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
@@ -684,6 +892,13 @@
                                               class="inline-flex items-center px-2 py-0.5 rounded-full font-medium break-words max-w-full"
                                               x-text="act.jira_issue_type"></span>
                                         <span x-show="act.activity_type !== 'jira' || !act.jira_issue_type" class="text-gray-400">—</span>
+                                    </td>
+                                    <td class="px-2 sm:px-3 py-2 text-xs break-words align-top">
+                                        <span x-show="act.activity_type === 'jira' && act.jira_epic_key"
+                                              :title="act.jira_epic_title ? (act.jira_epic_key + ' — ' + act.jira_epic_title) : act.jira_epic_key"
+                                              class="inline-flex items-center px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 font-medium break-words max-w-full"
+                                              x-text="act.jira_epic_key"></span>
+                                        <span x-show="act.activity_type !== 'jira' || !act.jira_epic_key" class="text-gray-400">—</span>
                                     </td>
                                     <td class="px-2 sm:px-3 py-2 text-gray-600 break-words align-top">
                                         <template x-if="act.activity_type === 'jira'">

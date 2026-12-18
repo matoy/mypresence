@@ -904,8 +904,11 @@ func TestAdminProjectsReportTemplate_ActivitiesViewRendersSynthesis(t *testing.T
 		`id="team-activities-table"`,
 		`id="filter-domain-cc"`,
 		`id="filter-issue-type"`,
+		`id="filter-epic"`,
 		`id="jira-issue-types-breakdown"`,
-		`colspan="10"`,
+		`id="jira-epics-summary"`,
+		`colspan="9"`,
+		`colspan="11"`,
 		`sortJiraBy`,
 		`sortCollabBy`,
 		`table-fixed`,
@@ -932,12 +935,12 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. SetDayActivities stores jira_domain_cc and jira_issue_type for jira and clears both for other
+	// 1. SetDayActivities stores jira_domain_cc, jira_issue_type, jira_epic_key and jira_epic_title for jira and clears all for other
 	body := map[string]interface{}{
 		"date": "2026-05-04",
 		"activities": []map[string]interface{}{
-			{"activity_type": models.ActivityTypeJira, "jira_key": "DCC-1", "jira_title": "Story", "jira_domain_cc": "Retail", "jira_issue_type": "Improvement", "percentage": 50.0},
-			{"activity_type": models.ActivityTypeOther, "jira_domain_cc": "ShouldClear", "jira_issue_type": "Bug", "comment": "Ops", "percentage": 50.0},
+			{"activity_type": models.ActivityTypeJira, "jira_key": "DCC-1", "jira_title": "Story", "jira_domain_cc": "Retail", "jira_issue_type": "Improvement", "jira_epic_key": "DCC-0", "jira_epic_title": "Retail Program", "percentage": 50.0},
+			{"activity_type": models.ActivityTypeOther, "jira_domain_cc": "ShouldClear", "jira_issue_type": "Bug", "jira_epic_key": "SHOULD-CLEAR", "jira_epic_title": "Should Clear", "comment": "Ops", "percentage": 50.0},
 		},
 	}
 	b, _ := json.Marshal(body)
@@ -953,17 +956,19 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 	if err != nil || len(acts) != 2 {
 		t.Fatalf("expected 2 activities, got %d err=%v", len(acts), err)
 	}
-	if acts[0].JiraDomainCC != "Retail" || acts[0].JiraIssueType != "Improvement" || acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "" {
-		t.Errorf("unexpected JiraDomainCC/JiraIssueType values: %+v, %+v", acts[0], acts[1])
+	if acts[0].JiraDomainCC != "Retail" || acts[0].JiraIssueType != "Improvement" || acts[0].JiraEpicKey != "DCC-0" || acts[0].JiraEpicTitle != "Retail Program" || acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "" || acts[1].JiraEpicKey != "" || acts[1].JiraEpicTitle != "" {
+		t.Errorf("unexpected Jira metadata values: %+v, %+v", acts[0], acts[1])
 	}
 
-	// 2. UpdateProjectActivity updates jira_domain_cc and jira_issue_type
+	// 2. UpdateProjectActivity updates jira_domain_cc, jira_issue_type, and epic metadata
 	updBody := map[string]interface{}{
 		"activity_type":   models.ActivityTypeJira,
 		"jira_key":        "DCC-1",
 		"jira_title":      "Story",
 		"jira_domain_cc":  "Supply Chain",
 		"jira_issue_type": "Bug",
+		"jira_epic_key":   "DCC-9",
+		"jira_epic_title": "Supply Initiative",
 		"percentage":      50.0,
 	}
 	ub, _ := json.Marshal(updBody)
@@ -977,8 +982,8 @@ func TestProjectActivities_PersistsDomainCCViaHandlers(t *testing.T) {
 	}
 
 	updated, err := d.GetProjectActivity(acts[0].ID)
-	if err != nil || updated.JiraDomainCC != "Supply Chain" || updated.JiraIssueType != "Bug" {
-		t.Errorf("expected updated JiraDomainCC/JiraIssueType, got %+v err=%v", updated, err)
+	if err != nil || updated.JiraDomainCC != "Supply Chain" || updated.JiraIssueType != "Bug" || updated.JiraEpicKey != "DCC-9" || updated.JiraEpicTitle != "Supply Initiative" {
+		t.Errorf("expected updated Jira metadata, got %+v err=%v", updated, err)
 	}
 }
 
@@ -1001,6 +1006,13 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 							"self": "https://api.atlassian.com/ex/jira/cloud/rest/api/3/customFieldOption/17550",
 							"value": "SET - SUPPLY UPSTREAM",
 							"id": "17550"
+						},
+						"parent": {
+							"key": "INT-2700",
+							"fields": {
+								"summary": "Supply Chain Digitization",
+								"issuetype": {"name": "Epic"}
+							}
 						}
 					}
 				},
@@ -1015,9 +1027,16 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 				{
 					"key": "INT-2782",
 					"fields": {
-						"summary": "Legacy DomainCC set, IssueType missing in DB",
+						"summary": "Legacy DomainCC set, IssueType & Epic missing in DB",
 						"issuetype": {"name": "Improvement"},
-						"customfield_12304": {"value": "SET - SUPPLY"}
+						"customfield_12304": {"value": "SET - SUPPLY"},
+						"parent": {
+							"key": "INT-2700",
+							"fields": {
+								"summary": "Supply Chain Digitization",
+								"issuetype": {"name": "Epic"}
+							}
+						}
 					}
 				}
 			],
@@ -1068,23 +1087,23 @@ func TestProjectsReport_ActivitiesView_BackfillsDomainCCFromJira(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("expected 1 Jira backfill call, got %d", calls)
 	}
-	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304") {
+	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304,parent") {
 		t.Errorf("expected literal comma in fields query, got %q", gotRawQuery)
 	}
 	acts := captured["Activities"].([]models.ProjectActivity)
 	if len(acts) != 3 ||
-		acts[0].JiraDomainCC != "SET - SUPPLY UPSTREAM" || acts[0].JiraIssueType != "Story" ||
-		acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "Bug" ||
-		acts[2].JiraDomainCC != "ExistingDCC" || acts[2].JiraIssueType != "Improvement" {
+		acts[0].JiraDomainCC != "SET - SUPPLY UPSTREAM" || acts[0].JiraIssueType != "Story" || acts[0].JiraEpicKey != "INT-2700" || acts[0].JiraEpicTitle != "Supply Chain Digitization" ||
+		acts[1].JiraDomainCC != "" || acts[1].JiraIssueType != "Bug" || acts[1].JiraEpicKey != "" ||
+		acts[2].JiraDomainCC != "ExistingDCC" || acts[2].JiraIssueType != "Improvement" || acts[2].JiraEpicKey != "INT-2700" {
 		t.Errorf("unexpected enriched activities: %+v", acts)
 	}
 	persisted, err := d.GetProjectActivity(id1)
-	if err != nil || persisted.JiraDomainCC != "SET - SUPPLY UPSTREAM" || persisted.JiraIssueType != "Story" {
+	if err != nil || persisted.JiraDomainCC != "SET - SUPPLY UPSTREAM" || persisted.JiraIssueType != "Story" || persisted.JiraEpicKey != "INT-2700" || persisted.JiraEpicTitle != "Supply Chain Digitization" {
 		t.Errorf("expected persisted INT-2780 metadata, got %+v err=%v", persisted, err)
 	}
 	persisted3, err := d.GetProjectActivity(id3)
-	if err != nil || persisted3.JiraDomainCC != "ExistingDCC" || persisted3.JiraIssueType != "Improvement" {
-		t.Errorf("expected INT-2782 to keep ExistingDCC and backfill Improvement, got %+v err=%v", persisted3, err)
+	if err != nil || persisted3.JiraDomainCC != "ExistingDCC" || persisted3.JiraIssueType != "Improvement" || persisted3.JiraEpicKey != "INT-2700" {
+		t.Errorf("expected INT-2782 to keep ExistingDCC and backfill Improvement+Epic, got %+v err=%v", persisted3, err)
 	}
 
 	// Second request hits DB for INT-2780 and negative cache for INT-2781 (no extra Jira calls)

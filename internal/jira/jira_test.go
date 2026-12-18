@@ -41,10 +41,10 @@ func TestSearchRecentTickets_LegacyBasicAuth_Success(t *testing.T) {
 	if tickets[1].DomainCC != "" || tickets[1].IssueType != "Improvement" {
 		t.Errorf("unexpected PROJ-2 metadata: %+v", tickets[1])
 	}
-	if gotFields != "summary,issuetype,customfield_12304" {
-		t.Errorf("expected fields summary,issuetype,customfield_12304, got %q", gotFields)
+	if gotFields != "summary,issuetype,customfield_12304,parent" {
+		t.Errorf("expected fields summary,issuetype,customfield_12304,parent, got %q", gotFields)
 	}
-	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304") {
+	if !strings.Contains(gotRawQuery, "fields=summary,issuetype,customfield_12304,parent") {
 		t.Errorf("expected literal comma in fields raw query, got %q", gotRawQuery)
 	}
 	if gotPath != "/rest/api/3/search/jql" {
@@ -220,7 +220,7 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 		t.Fatalf("expected 2 batch JQL requests (56 valid keys with batch=50), got %d", len(seenJQLs))
 	}
 	for _, rq := range seenRawQueries {
-		if !strings.Contains(rq, "fields=summary,issuetype,customfield_12304") {
+		if !strings.Contains(rq, "fields=summary,issuetype,customfield_12304,parent") {
 			t.Errorf("expected literal comma in fields query param, got %q", rq)
 		}
 	}
@@ -241,5 +241,99 @@ func TestFetchTicketsByKeys_PostmanPayloadAndBatching(t *testing.T) {
 	}
 	if tk.Title != "US_SUP_I_5838 Send PO confirmation from INFOR to SAP" {
 		t.Errorf("unexpected summary: %q", tk.Title)
+	}
+}
+
+func TestFetchTicketsByKeys_ResolvesEpicHierarchy(t *testing.T) {
+	var jqlCalls []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jql := r.URL.Query().Get("jql")
+		jqlCalls = append(jqlCalls, jql)
+		w.Header().Set("Content-Type", "application/json")
+
+		// Intermediate parent lookup triggered for SUB-1's parent STORY-2
+		if strings.Contains(jql, `"STORY-2"`) && !strings.Contains(jql, `"SUB-1"`) {
+			_, _ = w.Write([]byte(`{
+				"issues": [
+					{
+						"key": "STORY-2",
+						"fields": {
+							"summary": "Parent Story",
+							"issuetype": {"name": "Story", "hierarchyLevel": 0},
+							"parent": {
+								"key": "EPIC-20",
+								"fields": {"summary": "Sub-task Target Epic", "issuetype": {"name": "Epic (main topic)", "hierarchyLevel": 1}}
+							}
+						}
+					}
+				],
+				"isLast": true
+			}`))
+			return
+		}
+
+		_, _ = w.Write([]byte(`{
+			"issues": [
+				{
+					"key": "EPIC-10",
+					"fields": {
+						"summary": "Core Initiative",
+						"issuetype": {"name": "Epic", "hierarchyLevel": 1}
+					}
+				},
+				{
+					"key": "STORY-1",
+					"fields": {
+						"summary": "Direct child story",
+						"issuetype": {"name": "Story"},
+						"parent": {
+							"key": "EPIC-10",
+							"fields": {"summary": "Core Initiative", "issuetype": {"name": "Epic"}}
+						}
+					}
+				},
+				{
+					"key": "SUB-1",
+					"fields": {
+						"summary": "Technical sub-task",
+						"issuetype": {"name": "Sub-task", "hierarchyLevel": -1},
+						"parent": {
+							"key": "STORY-2",
+							"fields": {"summary": "Parent Story", "issuetype": {"name": "Story", "hierarchyLevel": 0}}
+						}
+					}
+				},
+				{
+					"key": "ORPHAN-1",
+					"fields": {
+						"summary": "Run task without parent",
+						"issuetype": {"name": "Task"}
+					}
+				}
+			],
+			"isLast": true
+		}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(server.URL, "bot@example.com", "", "tok-123")
+	res, err := c.FetchTicketsByKeys([]string{"EPIC-10", "STORY-1", "SUB-1", "ORPHAN-1"})
+	if err != nil {
+		t.Fatalf("FetchTicketsByKeys: %v", err)
+	}
+	if len(jqlCalls) != 2 {
+		t.Fatalf("expected 2 JQL calls (primary + intermediate parent lookup for STORY-2), got %d: %v", len(jqlCalls), jqlCalls)
+	}
+	if res["EPIC-10"].EpicKey != "EPIC-10" || res["EPIC-10"].EpicTitle != "Core Initiative" {
+		t.Errorf("self-epic mismatch: %+v", res["EPIC-10"])
+	}
+	if res["STORY-1"].EpicKey != "EPIC-10" || res["STORY-1"].EpicTitle != "Core Initiative" {
+		t.Errorf("direct child epic mismatch: %+v", res["STORY-1"])
+	}
+	if res["SUB-1"].EpicKey != "EPIC-20" || res["SUB-1"].EpicTitle != "Sub-task Target Epic" {
+		t.Errorf("sub-task 2-hop epic mismatch: %+v", res["SUB-1"])
+	}
+	if res["ORPHAN-1"].EpicKey != "" || res["ORPHAN-1"].EpicTitle != "" {
+		t.Errorf("orphan ticket should have empty epic, got %+v", res["ORPHAN-1"])
 	}
 }

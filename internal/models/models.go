@@ -788,6 +788,8 @@ type ProjectActivity struct {
 	JiraTitle     string    `json:"jira_title"`
 	JiraDomainCC  string    `json:"jira_domain_cc"`
 	JiraIssueType string    `json:"jira_issue_type"`
+	JiraEpicKey   string    `json:"jira_epic_key"`
+	JiraEpicTitle string    `json:"jira_epic_title"`
 	Comment       string    `json:"comment"`
 	Percentage    float64   `json:"percentage"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -801,6 +803,8 @@ type JiraTicket struct {
 	Title     string `json:"title"`
 	DomainCC  string `json:"domain_cc"`
 	IssueType string `json:"issue_type"`
+	EpicKey   string `json:"epic_key"`
+	EpicTitle string `json:"epic_title"`
 }
 
 // ProjectUserMonth aggregates time per user for the report view.

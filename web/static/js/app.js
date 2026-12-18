@@ -2167,8 +2167,12 @@ function activitiesReportApp() {
         filterType: '',
         filterDomainCC: '',
         filterIssueType: '',
+        filterEpic: '',
         filterRef: '',
         filterComment: '',
+        epicSortCol: 'days',
+        epicSortDir: 'desc',
+        expandedEpics: {},
         jiraSortCol: 'days',
         jiraSortDir: 'desc',
         collabSortCol: 'totalDays',
@@ -2202,6 +2206,7 @@ function activitiesReportApp() {
             this.filterType = params.get('type') || '';
             this.filterDomainCC = params.get('domain_cc') || '';
             this.filterIssueType = params.get('issue_type') || '';
+            this.filterEpic = params.get('epic') || '';
             this.filterRef = params.get('ref') || '';
             this.filterComment = params.get('comment') || '';
             this.$nextTick(() => {
@@ -2213,11 +2218,15 @@ function activitiesReportApp() {
                 if (itSel && this.filterIssueType) {
                     itSel.value = this.filterIssueType;
                 }
+                const epSel = document.getElementById('filter-epic');
+                if (epSel && this.filterEpic) {
+                    epSel.value = this.filterEpic;
+                }
             });
         },
 
         get hasActiveFilters() {
-            return !!(this.filterUser.trim() || this.filterType || this.filterDomainCC || this.filterIssueType || this.filterRef.trim() || this.filterComment.trim());
+            return !!(this.filterUser.trim() || this.filterType || this.filterDomainCC || this.filterIssueType || this.filterEpic || this.filterRef.trim() || this.filterComment.trim());
         },
 
         get availableDomainCCs() {
@@ -2247,6 +2256,31 @@ function activitiesReportApp() {
             return this.activities.some((a) => a.activity_type === 'jira' && !(a.jira_issue_type || '').trim());
         },
 
+        get availableEpics() {
+            const byKey = new Map();
+            for (const a of this.activities) {
+                if (a.activity_type !== 'jira') continue;
+                const k = (a.jira_epic_key || '').trim();
+                if (!k) continue;
+                const t = (a.jira_epic_title || '').trim();
+                const cur = byKey.get(k);
+                if (!cur || (!cur.title && t)) {
+                    byKey.set(k, { key: k, title: t });
+                }
+            }
+            return Array.from(byKey.values())
+                .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }))
+                .map((ep) => ({
+                    key: ep.key,
+                    title: ep.title,
+                    label: ep.title ? (ep.key + ' — ' + ep.title) : ep.key
+                }));
+        },
+
+        get hasEmptyEpic() {
+            return this.activities.some((a) => a.activity_type === 'jira' && !(a.jira_epic_key || '').trim());
+        },
+
         syncFiltersToURL() {
             const url = new URL(window.location.href);
             const setOrDel = (key, val) => {
@@ -2261,6 +2295,7 @@ function activitiesReportApp() {
             setOrDel('type', this.filterType);
             setOrDel('domain_cc', this.filterDomainCC);
             setOrDel('issue_type', this.filterIssueType);
+            setOrDel('epic', this.filterEpic);
             setOrDel('ref', this.filterRef);
             setOrDel('comment', this.filterComment);
             window.history.replaceState(null, '', url.toString());
@@ -2271,6 +2306,7 @@ function activitiesReportApp() {
             if (this.filterType) params.set('type', this.filterType);
             if (this.filterDomainCC) params.set('domain_cc', this.filterDomainCC);
             if (this.filterIssueType) params.set('issue_type', this.filterIssueType);
+            if (this.filterEpic) params.set('epic', this.filterEpic);
             if (this.filterRef.trim()) params.set('ref', this.filterRef.trim());
             if (this.filterComment.trim()) params.set('comment', this.filterComment.trim());
         },
@@ -2343,6 +2379,7 @@ function activitiesReportApp() {
             const typeQ = this.filterType;
             const domainCCQ = this.filterDomainCC;
             const issueTypeQ = this.filterIssueType;
+            const epicQ = this.filterEpic;
             const refQ = this.filterRef.trim().toLowerCase();
             const commentQ = this.filterComment.trim().toLowerCase();
 
@@ -2359,8 +2396,13 @@ function activitiesReportApp() {
                 } else if (issueTypeQ) {
                     if (a.activity_type !== 'jira' || (a.jira_issue_type || '').trim() !== issueTypeQ) return false;
                 }
+                if (epicQ === '__empty__') {
+                    if (a.activity_type !== 'jira' || (a.jira_epic_key || '').trim()) return false;
+                } else if (epicQ) {
+                    if (a.activity_type !== 'jira' || (a.jira_epic_key || '').trim() !== epicQ) return false;
+                }
                 if (refQ) {
-                    const refText = ((a.jira_key || '') + ' ' + (a.jira_title || '')).toLowerCase();
+                    const refText = ((a.jira_key || '') + ' ' + (a.jira_title || '') + ' ' + (a.jira_epic_key || '') + ' ' + (a.jira_epic_title || '')).toLowerCase();
                     if (!refText.includes(refQ)) return false;
                 }
                 if (commentQ && !(a.comment || '').toLowerCase().includes(commentQ)) return false;
@@ -2393,8 +2435,12 @@ function activitiesReportApp() {
             }
         },
 
+        sortEpicsBy(col) {
+            this.sortTable('epic', col, ['key', 'title']);
+        },
+
         sortJiraBy(col) {
-            this.sortTable('jira', col, ['key', 'title', 'issueType', 'domainCC']);
+            this.sortTable('jira', col, ['key', 'title', 'issueType', 'epicKey', 'domainCC']);
         },
 
         sortCollabBy(col) {
@@ -2530,6 +2576,131 @@ function activitiesReportApp() {
             }));
         },
 
+        get jiraEpics() {
+            const rows = this.filteredActivities;
+            const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
+            let jiraTotalPct = 0;
+            const map = new Map();
+
+            for (const a of rows) {
+                if (a.activity_type !== 'jira') continue;
+                const p = Number(a.percentage) || 0;
+                jiraTotalPct += p;
+                const rawEpicKey = (a.jira_epic_key || '').trim();
+                const rawEpicTitle = (a.jira_epic_title || '').trim();
+                const bucketKey = rawEpicKey || '__empty__';
+
+                let ep = map.get(bucketKey);
+                if (!ep) {
+                    ep = {
+                        key: rawEpicKey,
+                        title: rawEpicTitle,
+                        filterValue: bucketKey,
+                        isEmpty: !rawEpicKey,
+                        pctSum: 0,
+                        usersMap: new Map(),
+                        ticketsMap: new Map()
+                    };
+                    map.set(bucketKey, ep);
+                } else if (!ep.title && rawEpicTitle) {
+                    ep.title = rawEpicTitle;
+                }
+                ep.pctSum += p;
+
+                const uKey = a.user_id || a.user_name || 'unknown';
+                let u = ep.usersMap.get(uKey);
+                if (!u) {
+                    u = {
+                        userId: a.user_id || 0,
+                        userName: a.user_name || '',
+                        pctSum: 0,
+                        entriesCount: 0
+                    };
+                    ep.usersMap.set(uKey, u);
+                }
+                u.pctSum += p;
+                u.entriesCount += 1;
+
+                const tKey = (a.jira_key || '').trim() || '—';
+                let tk = ep.ticketsMap.get(tKey);
+                if (!tk) {
+                    tk = {
+                        key: tKey,
+                        title: (a.jira_title || '').trim(),
+                        issueType: (a.jira_issue_type || '').trim(),
+                        domainCC: (a.jira_domain_cc || '').trim(),
+                        pctSum: 0,
+                        usersSet: new Set(),
+                        entriesCount: 0
+                    };
+                    ep.ticketsMap.set(tKey, tk);
+                } else {
+                    if (!tk.title && a.jira_title) tk.title = a.jira_title.trim();
+                    if (!tk.issueType && a.jira_issue_type) tk.issueType = a.jira_issue_type.trim();
+                    if (!tk.domainCC && a.jira_domain_cc) tk.domainCC = a.jira_domain_cc.trim();
+                }
+                tk.pctSum += p;
+                tk.usersSet.add(uKey);
+                tk.entriesCount += 1;
+            }
+
+            const result = [];
+            for (const ep of map.values()) {
+                const days = ep.pctSum / 100;
+                const byUser = Array.from(ep.usersMap.values())
+                    .map((u) => ({
+                        userId: u.userId,
+                        userName: u.userName,
+                        days: u.pctSum / 100,
+                        entriesCount: u.entriesCount
+                    }))
+                    .sort((a, b) => (b.days - a.days) || a.userName.localeCompare(b.userName));
+
+                const children = Array.from(ep.ticketsMap.values())
+                    .map((tk) => ({
+                        key: tk.key,
+                        title: tk.title,
+                        issueType: tk.issueType,
+                        domainCC: tk.domainCC,
+                        days: tk.pctSum / 100,
+                        pctOfEpic: ep.pctSum > 0 ? (tk.pctSum / ep.pctSum) * 100 : 0,
+                        contributorsCount: tk.usersSet.size,
+                        entriesCount: tk.entriesCount,
+                        isDirect: !ep.isEmpty && tk.key === ep.key
+                    }))
+                    .sort((a, b) => (b.days - a.days) || this.compareText(a.key, b.key, 'asc'));
+
+                result.push({
+                    key: ep.key,
+                    title: ep.title,
+                    filterValue: ep.filterValue,
+                    isEmpty: ep.isEmpty,
+                    days,
+                    pctOfTotal: totalPct > 0 ? (ep.pctSum / totalPct) * 100 : 0,
+                    pctOfJira: jiraTotalPct > 0 ? (ep.pctSum / jiraTotalPct) * 100 : 0,
+                    ticketCount: children.length,
+                    contributorsCount: byUser.length,
+                    byUser,
+                    children
+                });
+            }
+
+            const col = this.epicSortCol;
+            const dir = this.epicSortDir;
+            return result.sort((a, b) => {
+                if (a.isEmpty && !b.isEmpty) return 1;
+                if (!a.isEmpty && b.isEmpty) return -1;
+                let cmp = 0;
+                if (col === 'key' || col === 'title') {
+                    cmp = this.compareText(a[col], b[col], dir);
+                } else {
+                    cmp = this.compareNum(a[col], b[col], dir);
+                }
+                if (cmp !== 0) return cmp;
+                return (b.days - a.days) || this.compareText(a.key, b.key, 'asc');
+            });
+        },
+
         get jiraTickets() {
             const rows = this.filteredActivities;
             const totalPct = rows.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0);
@@ -2547,6 +2718,8 @@ function activitiesReportApp() {
                         key,
                         title: (a.jira_title || '').trim(),
                         issueType: (a.jira_issue_type || '').trim(),
+                        epicKey: (a.jira_epic_key || '').trim(),
+                        epicTitle: (a.jira_epic_title || '').trim(),
                         domainCC: (a.jira_domain_cc || '').trim(),
                         pctSum: 0,
                         usersMap: new Map(),
@@ -2559,6 +2732,12 @@ function activitiesReportApp() {
                     }
                     if (!item.issueType && a.jira_issue_type) {
                         item.issueType = a.jira_issue_type.trim();
+                    }
+                    if (!item.epicKey && a.jira_epic_key) {
+                        item.epicKey = a.jira_epic_key.trim();
+                    }
+                    if (!item.epicTitle && a.jira_epic_title) {
+                        item.epicTitle = a.jira_epic_title.trim();
                     }
                     if (!item.domainCC && a.jira_domain_cc) {
                         item.domainCC = a.jira_domain_cc.trim();
@@ -2603,6 +2782,8 @@ function activitiesReportApp() {
                     key: item.key,
                     title: item.title,
                     issueType: item.issueType,
+                    epicKey: item.epicKey,
+                    epicTitle: item.epicTitle,
                     domainCC: item.domainCC,
                     days,
                     pctOfTotal: totalPct > 0 ? (item.pctSum / totalPct) * 100 : 0,
@@ -2617,7 +2798,7 @@ function activitiesReportApp() {
             const dir = this.jiraSortDir;
             return result.sort((a, b) => {
                 let cmp = 0;
-                if (col === 'key' || col === 'title' || col === 'issueType' || col === 'domainCC') {
+                if (col === 'key' || col === 'title' || col === 'issueType' || col === 'epicKey' || col === 'domainCC') {
                     cmp = this.compareText(a[col], b[col], dir);
                 } else {
                     cmp = this.compareNum(a[col], b[col], dir);
@@ -2694,6 +2875,17 @@ function activitiesReportApp() {
             this.syncFiltersToURL();
         },
 
+        toggleEpicFilter(val) {
+            const target = (val || '').trim();
+            if (!target) return;
+            this.filterEpic = this.filterEpic === target ? '' : target;
+            this.syncFiltersToURL();
+        },
+
+        toggleEpicExpand(val) {
+            this.expandedEpics[val] = !this.expandedEpics[val];
+        },
+
         toggleUserFilter(userName) {
             const current = this.filterUser.trim().toLowerCase();
             if (current === (userName || '').trim().toLowerCase()) {
@@ -2738,6 +2930,7 @@ function activitiesReportApp() {
             this.filterType = '';
             this.filterDomainCC = '';
             this.filterIssueType = '';
+            this.filterEpic = '';
             this.filterRef = '';
             this.filterComment = '';
             this.syncFiltersToURL();
@@ -2828,12 +3021,40 @@ function activitiesReportApp() {
             const wsTypes = XLSX.utils.aoa_to_sheet(sheetTypesData);
             XLSX.utils.book_append_sheet(wb, wsTypes, t('projects.report.sheet_jira_types', 'Jira Types').slice(0, 31));
 
-            // Sheet 3: Jira Tickets
+            // Sheet 3: Epics Breakdown
+            const sheetEpicsData = [
+                [
+                    t('projects.report.jira_epic_key', 'EPIC key'),
+                    t('projects.report.jira_epic_title', 'EPIC title'),
+                    t('projects.report.tickets_count', 'Tickets'),
+                    t('projects.report.contributors', 'Contributors'),
+                    t('projects.report.days_col', 'Days (MD)'),
+                    t('projects.report.share_jira_col', '% Jira'),
+                    t('projects.report.share_col', 'Share') + ' (%)'
+                ]
+            ];
+            for (const ep of this.jiraEpics) {
+                sheetEpicsData.push([
+                    ep.isEmpty ? t('projects.report.jira_epic_empty', 'No EPIC') : ep.key,
+                    ep.isEmpty ? '' : (ep.title || ''),
+                    ep.ticketCount,
+                    ep.contributorsCount,
+                    this.roundNum(ep.days, 2),
+                    this.roundNum(ep.pctOfJira, 1),
+                    this.roundNum(ep.pctOfTotal, 1)
+                ]);
+            }
+            const wsEpics = XLSX.utils.aoa_to_sheet(sheetEpicsData);
+            XLSX.utils.book_append_sheet(wb, wsEpics, t('projects.report.sheet_jira_epics', 'Epics').slice(0, 31));
+
+            // Sheet 4: Jira Tickets
             const sheetJiraData = [
                 [
                     t('projects.report.jira_key', 'Ticket'),
                     t('projects.report.jira_title', 'Title'),
                     t('projects.report.jira_issue_type', 'Jira type'),
+                    t('projects.report.jira_epic_key', 'EPIC key'),
+                    t('projects.report.jira_epic_title', 'EPIC title'),
                     t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.report.contributors', 'Contributors'),
                     '#',
@@ -2848,6 +3069,8 @@ function activitiesReportApp() {
                     tk.key,
                     tk.title,
                     tk.issueType || '',
+                    tk.epicKey || '',
+                    tk.epicTitle || '',
                     tk.domainCC || '',
                     contribList,
                     tk.contributorsCount,
@@ -2859,7 +3082,7 @@ function activitiesReportApp() {
             const wsJira = XLSX.utils.aoa_to_sheet(sheetJiraData);
             XLSX.utils.book_append_sheet(wb, wsJira, t('projects.report.sheet_jira', 'Jira Tickets').slice(0, 31));
 
-            // Sheet 4: Daily Detail
+            // Sheet 5: Daily Detail
             const sheetDetailData = [
                 [
                     t('projects.report.user', 'User'),
@@ -2867,6 +3090,8 @@ function activitiesReportApp() {
                     t('projects.report.activity_type', 'Type'),
                     t('projects.report.activity_reference', 'Reference'),
                     t('projects.report.jira_issue_type', 'Jira type'),
+                    t('projects.report.jira_epic_key', 'EPIC key'),
+                    t('projects.report.jira_epic_title', 'EPIC title'),
                     t('projects.report.domain_cc', 'Domain/CC'),
                     t('projects.manual.comments', 'Comments'),
                     t('projects.report.activity_percentage', '% of day'),
@@ -2884,6 +3109,8 @@ function activitiesReportApp() {
                     this.typeLabel(a.activity_type),
                     ref,
                     a.activity_type === 'jira' ? (a.jira_issue_type || '') : '',
+                    a.activity_type === 'jira' ? (a.jira_epic_key || '') : '',
+                    a.activity_type === 'jira' ? (a.jira_epic_title || '') : '',
                     a.jira_domain_cc || '',
                     a.comment || '',
                     this.roundNum(a.percentage, 1),
