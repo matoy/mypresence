@@ -18,12 +18,12 @@ func (d *DB) SaveUserO365Token(userID int64, email, accessToken, refreshToken st
 	}
 
 	if count > 0 {
-		query := `UPDATE user_o365_tokens SET microsoft_email = ?, access_token = ?, refresh_token = ?, token_expiry = ?, auto_sync = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`
+		query := `UPDATE user_o365_tokens SET microsoft_email = ?, access_token = ?, refresh_token = ?, token_expiry = ?, auto_sync = ?, needs_reauth = ` + dl.boolDefault(false) + `, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`
 		_, err = d.core.Exec(dl.rebind(query), email, accessToken, refreshToken, expiry, autoSync, userID)
 		return err
 	}
 
-	query := `INSERT INTO user_o365_tokens (user_id, microsoft_email, access_token, refresh_token, token_expiry, auto_sync, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+	query := `INSERT INTO user_o365_tokens (user_id, microsoft_email, access_token, refresh_token, token_expiry, auto_sync, needs_reauth, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ` + dl.boolDefault(false) + `, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
 	_, err = d.core.Exec(dl.rebind(query), userID, email, accessToken, refreshToken, expiry, autoSync)
 	return err
 }
@@ -32,12 +32,12 @@ func (d *DB) SaveUserO365Token(userID int64, email, accessToken, refreshToken st
 // Returns nil, nil if no token exists for the user.
 func (d *DB) GetUserO365Token(userID int64) (*models.UserO365Token, error) {
 	dl := d.dialect
-	query := `SELECT id, user_id, microsoft_email, access_token, refresh_token, token_expiry, auto_sync, created_at, updated_at FROM user_o365_tokens WHERE user_id = ?`
+	query := `SELECT id, user_id, microsoft_email, access_token, refresh_token, token_expiry, auto_sync, needs_reauth, created_at, updated_at FROM user_o365_tokens WHERE user_id = ?`
 	row := d.core.QueryRow(dl.rebind(query), userID)
 
 	var t models.UserO365Token
 	var expiry, createdAt, updatedAt time.Time
-	err := row.Scan(&t.ID, &t.UserID, &t.MicrosoftEmail, &t.AccessToken, &t.RefreshToken, &expiry, &t.AutoSync, &createdAt, &updatedAt)
+	err := row.Scan(&t.ID, &t.UserID, &t.MicrosoftEmail, &t.AccessToken, &t.RefreshToken, &expiry, &t.AutoSync, &t.NeedsReauth, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -48,6 +48,16 @@ func (d *DB) GetUserO365Token(userID int64) (*models.UserO365Token, error) {
 	t.CreatedAt = createdAt
 	t.UpdatedAt = updatedAt
 	return &t, nil
+}
+
+// MarkUserO365NeedsReauth wipes revoked OAuth tokens and marks the user's O365
+// integration as needing re-authentication, while preserving auto_sync,
+// microsoft_email, and calendar_sync_events so reconnecting is seamless.
+func (d *DB) MarkUserO365NeedsReauth(userID int64) error {
+	dl := d.dialect
+	query := `UPDATE user_o365_tokens SET access_token = '', refresh_token = '', needs_reauth = ` + dl.boolDefault(true) + `, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`
+	_, err := d.core.Exec(dl.rebind(query), userID)
+	return err
 }
 
 // DeleteUserO365Token removes the Office 365 token record for a user (disconnecting O365).

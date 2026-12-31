@@ -241,11 +241,12 @@ func (h *CalendarHandler) CalendarPage(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	var o365Connected, o365AutoSync bool
+	var o365Connected, o365NeedsReauth, o365AutoSync bool
 	var o365Email string
 	if h.O365SyncEnabled {
 		if tok, err := h.DB.GetUserO365Token(user.ID); err == nil && tok != nil {
-			o365Connected = true
+			o365Connected = !tok.NeedsReauth
+			o365NeedsReauth = tok.NeedsReauth
 			o365Email = tok.MicrosoftEmail
 			o365AutoSync = tok.AutoSync
 		}
@@ -296,6 +297,7 @@ func (h *CalendarHandler) CalendarPage(w http.ResponseWriter, r *http.Request) {
 		"ProjectActivities": userProjectActivities,
 		"O365SyncEnabled":   h.O365SyncEnabled,
 		"O365Connected":     o365Connected,
+		"O365NeedsReauth":   o365NeedsReauth,
 		"O365Email":         o365Email,
 		"O365AutoSync":      o365AutoSync,
 	})
@@ -402,7 +404,7 @@ func (h *CalendarHandler) SetPresences(w http.ResponseWriter, r *http.Request) {
 	metrics.PresenceDaysTotal.WithLabelValues("set").Add(float64(len(req.Dates)))
 
 	if h.O365Debouncer != nil && len(req.Dates) > 0 {
-		if tok, _ := h.DB.GetUserO365Token(req.UserID); tok != nil && tok.AutoSync {
+		if tok, _ := h.DB.GetUserO365Token(req.UserID); tok != nil && tok.AutoSync && !tok.NeedsReauth {
 			if t, err := time.Parse("2006-01-02", req.Dates[0]); err == nil {
 				h.O365Debouncer.Trigger(req.UserID, t.Year(), int(t.Month()))
 			}
@@ -483,7 +485,7 @@ func (h *CalendarHandler) ClearPresences(w http.ResponseWriter, r *http.Request)
 	metrics.PresenceDaysTotal.WithLabelValues("clear").Add(float64(len(req.Dates)))
 
 	if h.O365Debouncer != nil && len(req.Dates) > 0 {
-		if tok, _ := h.DB.GetUserO365Token(req.UserID); tok != nil && tok.AutoSync {
+		if tok, _ := h.DB.GetUserO365Token(req.UserID); tok != nil && tok.AutoSync && !tok.NeedsReauth {
 			if t, err := time.Parse("2006-01-02", req.Dates[0]); err == nil {
 				h.O365Debouncer.Trigger(req.UserID, t.Year(), int(t.Month()))
 			}

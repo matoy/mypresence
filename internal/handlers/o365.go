@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/matoy/mypresence/internal/config"
 	"github.com/matoy/mypresence/internal/db"
+	"github.com/matoy/mypresence/internal/i18n"
 	"github.com/matoy/mypresence/internal/middleware"
 	"github.com/matoy/mypresence/internal/o365"
 )
@@ -105,8 +107,9 @@ func (h *O365Handler) Status(w http.ResponseWriter, r *http.Request) {
 
 	if !h.Config.O365SyncEnabled || h.Client == nil {
 		jsonOK(w, map[string]interface{}{
-			"enabled":   false,
-			"connected": false,
+			"enabled":      false,
+			"connected":    false,
+			"needs_reauth": false,
 		})
 		return
 	}
@@ -119,15 +122,17 @@ func (h *O365Handler) Status(w http.ResponseWriter, r *http.Request) {
 
 	if tok == nil {
 		jsonOK(w, map[string]interface{}{
-			"enabled":   true,
-			"connected": false,
+			"enabled":      true,
+			"connected":    false,
+			"needs_reauth": false,
 		})
 		return
 	}
 
 	jsonOK(w, map[string]interface{}{
 		"enabled":         true,
-		"connected":       true,
+		"connected":       !tok.NeedsReauth,
+		"needs_reauth":    tok.NeedsReauth,
 		"microsoft_email": tok.MicrosoftEmail,
 		"auto_sync":       tok.AutoSync,
 	})
@@ -176,6 +181,21 @@ func (h *O365Handler) Sync(w http.ResponseWriter, r *http.Request) {
 
 	report, err := h.Client.SyncMonth(user.ID, req.Year, req.Month)
 	if err != nil {
+		if errors.Is(err, o365.ErrReauthRequired) {
+			slog.Warn("o365.sync reauth required", "user_id", user.ID, "err", err)
+			lang := i18n.LangFromRequest(r, "fr")
+			msg := i18n.T(lang)["o365.reauth_message"]
+			if msg == "" {
+				msg = "Your Outlook authorization expired or was revoked. Please reconnect to resume synchronization."
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":        msg,
+				"needs_reauth": true,
+			})
+			return
+		}
 		slog.Error("o365.sync handler error", "user_id", user.ID, "err", err)
 		jsonError(w, fmt.Sprintf("Erreur synchronisation : %v", err), http.StatusInternalServerError)
 		return

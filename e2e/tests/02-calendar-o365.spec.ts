@@ -1,4 +1,4 @@
-import { test, expect, loginLocal, getMockState } from '../fixtures/test';
+import { test, expect, loginLocal, getMockState, MOCK_URL } from '../fixtures/test';
 
 function firstWeekdaysOf(year: number, month: number, count: number): string[] {
   const res: string[] = [];
@@ -20,6 +20,7 @@ test.describe('02 - Calendar Drag-Paint, Context Menu, Dark Mode, Locale & O365 
   test('Alice toggles theme/locale, drag-paints cells, splits AM/PM, syncs O365 & certifies month', async ({
     page,
     request,
+    healthGuard,
   }) => {
     await loginLocal(page, 'e2e.alice@example.com', 'AliceE2ENew#2026!');
     await page.goto(`/?year=${testYear}&month=${testMonth}`);
@@ -100,6 +101,53 @@ test.describe('02 - Calendar Drag-Paint, Context Menu, Dark Mode, Locale & O365 
     for (const ev of o365State.o365_events) {
       expect(ev.isReminderOn).toBe(false);
     }
+
+    // Enable Auto-sync, then simulate Entra OAuth revocation and verify re-auth flow preserves Auto-sync
+    const autoSyncCheckbox = page.locator('div[x-data*="syncNow"] input[type="checkbox"]');
+    await expect(autoSyncCheckbox).toBeVisible();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/o365/toggle-auto-sync') && r.status() === 200),
+      autoSyncCheckbox.check(),
+    ]);
+
+    const revResp = await request.post(`${MOCK_URL}/__mock/o365/revoke`, { data: { revoked: true } });
+    expect(revResp.ok()).toBeTruthy();
+
+    // Update one day so Graph API is actually hit during sync (triggers 401 -> forced refresh -> invalid_grant -> needs_reauth)
+    const aliceUidRev = await cell1.getAttribute('data-user-id');
+    await page.evaluate(
+      async ({ uid, date }) => {
+        await fetch('/api/presences', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: Number(uid), dates: [date], status_id: 3, half: 'full' }),
+        });
+      },
+      { uid: aliceUidRev, date: weekdays[0] },
+    );
+
+    // Click sync manually while revoked -> expects 401 & UI switches to "reauth" state
+    healthGuard.allowExpected4xx = true;
+    const syncBtn = page.locator('div[x-data*="syncNow"] button').first();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/o365/sync') && r.status() === 401),
+      syncBtn.click(),
+    ]);
+    healthGuard.allowExpected4xx = false;
+    await expect(syncBtn).toHaveAttribute('data-o365-state', 'reauth');
+
+    // Reload -> reconnect state persists without hitting Entra again
+    await page.reload();
+    const reconnectBtn = page.locator('div[x-data*="syncNow"] button').first();
+    await expect(reconnectBtn).toHaveAttribute('data-o365-state', 'reauth');
+
+    // Click Reconnect -> completes OAuth2 flow, clears needs_reauth, preserves auto_sync & re-syncs
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/o365/sync') && r.status() === 200),
+      reconnectBtn.click(),
+    ]);
+    await expect(reconnectBtn).toHaveAttribute('data-o365-state', 'connected');
+    await expect(page.locator('div[x-data*="syncNow"] input[type="checkbox"]')).toBeChecked();
 
     // Fill remaining weekdays via page context fetch & test full UI Certification modal flow
     const remainingWeekdays = firstWeekdaysOf(testYear, testMonth, 31).slice(3);

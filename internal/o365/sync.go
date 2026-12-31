@@ -32,7 +32,34 @@ func (c *Client) SyncMonth(userID int64, year int, month int) (*SyncReport, erro
 
 	token, err := c.GetValidAccessToken(userID)
 	if err != nil {
+		if errors.Is(err, ErrReauthRequired) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("o365 access token: %w", err)
+	}
+
+	refreshedOnce := false
+	execWithReauth := func(fn func(tok string) error) error {
+		err := fn(token)
+		if !errors.Is(err, ErrUnauthorized) {
+			return err
+		}
+		if refreshedOnce {
+			_ = c.db.MarkUserO365NeedsReauth(userID)
+			return fmt.Errorf("%w: graph rejected refreshed token (HTTP 401)", ErrReauthRequired)
+		}
+		newTok, rerr := c.ForceRefreshAccessToken(userID)
+		if rerr != nil {
+			return rerr
+		}
+		token = newTok
+		refreshedOnce = true
+		err = fn(token)
+		if errors.Is(err, ErrUnauthorized) {
+			_ = c.db.MarkUserO365NeedsReauth(userID)
+			return fmt.Errorf("%w: graph rejected refreshed token (HTTP 401)", ErrReauthRequired)
+		}
+		return err
 	}
 
 	// Calculate date range for the requested month
@@ -97,7 +124,15 @@ func (c *Client) SyncMonth(userID int64, year int, month int) (*SyncReport, erro
 
 				if !hasExisting {
 					// Create event in Graph
-					eventID, err := c.CreateEvent(token, evt)
+					var eventID string
+					err := execWithReauth(func(tok string) error {
+						var cerr error
+						eventID, cerr = c.CreateEvent(tok, evt)
+						return cerr
+					})
+					if errors.Is(err, ErrReauthRequired) {
+						return nil, err
+					}
 					if err != nil {
 						slog.Error("o365.sync: failed to create event", "user_id", userID, "date", date, "half", half, "err", err)
 						report.Errors = append(report.Errors, fmt.Sprintf("%s (%s): %v", date, half, err))
@@ -118,10 +153,23 @@ func (c *Client) SyncMonth(userID int64, year int, month int) (*SyncReport, erro
 				} else {
 					// Event already synchronized: check if modified
 					if existing.StatusID != status.ID || existing.O365ShowAs != desiredShowAs {
-						err := c.UpdateEvent(token, existing.O365EventID, evt)
+						err := execWithReauth(func(tok string) error {
+							return c.UpdateEvent(tok, existing.O365EventID, evt)
+						})
+						if errors.Is(err, ErrReauthRequired) {
+							return nil, err
+						}
 						if errors.Is(err, sql.ErrNoRows) {
 							// Event was manually deleted in Outlook -> recreate it
-							eventID, err := c.CreateEvent(token, evt)
+							var eventID string
+							err := execWithReauth(func(tok string) error {
+								var cerr error
+								eventID, cerr = c.CreateEvent(tok, evt)
+								return cerr
+							})
+							if errors.Is(err, ErrReauthRequired) {
+								return nil, err
+							}
 							if err != nil {
 								slog.Error("o365.sync: failed to recreate event after 404", "user_id", userID, "date", date, "err", err)
 								report.Errors = append(report.Errors, fmt.Sprintf("%s (%s): %v", date, half, err))
@@ -146,7 +194,13 @@ func (c *Client) SyncMonth(userID int64, year int, month int) (*SyncReport, erro
 			} else {
 				// Not eligible (e.g. On-site presence): if previously synced, delete it from calendar
 				if hasExisting {
-					if err := c.DeleteEvent(token, existing.O365EventID); err != nil {
+					err := execWithReauth(func(tok string) error {
+						return c.DeleteEvent(tok, existing.O365EventID)
+					})
+					if errors.Is(err, ErrReauthRequired) {
+						return nil, err
+					}
+					if err != nil {
 						slog.Warn("o365.sync: failed to delete event", "user_id", userID, "event_id", existing.O365EventID, "err", err)
 					}
 					_ = c.db.DeleteCalendarSyncEvent(userID, date, half)
@@ -159,7 +213,13 @@ func (c *Client) SyncMonth(userID int64, year int, month int) (*SyncReport, erro
 
 	// 5. Any remaining items in existingMap are presences that were cleared in MyPresence -> delete them
 	for _, existing := range existingMap {
-		if err := c.DeleteEvent(token, existing.O365EventID); err != nil {
+		err := execWithReauth(func(tok string) error {
+			return c.DeleteEvent(tok, existing.O365EventID)
+		})
+		if errors.Is(err, ErrReauthRequired) {
+			return nil, err
+		}
+		if err != nil {
 			slog.Warn("o365.sync: failed to delete cleared event", "user_id", userID, "event_id", existing.O365EventID, "err", err)
 		}
 		_ = c.db.DeleteCalendarSyncEvent(userID, existing.Date, existing.Half)

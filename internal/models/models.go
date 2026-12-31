@@ -890,6 +890,7 @@ type UserO365Token struct {
 	RefreshToken   string    `json:"-"`
 	TokenExpiry    time.Time `json:"token_expiry"`
 	AutoSync       bool      `json:"auto_sync"`
+	NeedsReauth    bool      `json:"needs_reauth"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }

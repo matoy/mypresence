@@ -2,11 +2,14 @@ package o365
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/matoy/mypresence/internal/models"
 	"github.com/matoy/mypresence/internal/testhelper"
 )
 
@@ -220,5 +223,75 @@ func TestBuildGraphPayload_DisablesReminder(t *testing.T) {
 		if payload["isAllDay"] != tc.wantAllDay {
 			t.Errorf("half=%s: expected isAllDay=%v, got %v", tc.half, tc.wantAllDay, payload["isAllDay"])
 		}
+	}
+}
+
+func TestGetValidAccessToken_RevocationMarksNeedsReauthAndPreservesAutoSync(t *testing.T) {
+	cases := []struct {
+		name string
+		err  string
+		desc string
+	}{
+		{"invalid_grant", "invalid_grant", "token revoked"},
+		{"interaction_required", "interaction_required", "MFA required"},
+		{"aadsts50173", "server_error", "AADSTS50173: grant expired due to revocation"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testhelper.NewEnv(t)
+			uid, err := env.DB.CreateLocalUser("revoked@example.com", "Revoked", "pass")
+			if err != nil {
+				t.Fatalf("CreateLocalUser: %v", err)
+			}
+			mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"error":             tc.err,
+					"error_description": tc.desc,
+				})
+			}))
+			defer mockServer.Close()
+
+			cfg := &Config{
+				TenantID:     "common",
+				ClientID:     "mock-client-id",
+				SecretKey:    "test-secret-32-chars-long-must-be-ok",
+				GraphBaseURL: mockServer.URL,
+				LoginBaseURL: mockServer.URL,
+			}
+			client := NewClient(cfg, env.DB)
+			encAccess, _ := EncryptToken("stale-access", cfg.SecretKey)
+			encRefresh, _ := EncryptToken("revoked-refresh", cfg.SecretKey)
+			// Save token near expiry so refresh triggers immediately, with auto_sync=true
+			if err := env.DB.SaveUserO365Token(uid, "revoked@office.com", encAccess, encRefresh, time.Now().Add(1*time.Minute), true); err != nil {
+				t.Fatalf("SaveUserO365Token: %v", err)
+			}
+			if err := env.DB.SaveCalendarSyncEvent(models.CalendarSyncEvent{
+				UserID: uid, Date: "2026-06-01", Half: "full", StatusID: 2, O365EventID: "evt-keep", O365ShowAs: "workingElsewhere",
+			}); err != nil {
+				t.Fatalf("SaveCalendarSyncEvent: %v", err)
+			}
+
+			_, err = client.GetValidAccessToken(uid)
+			if !errors.Is(err, ErrReauthRequired) {
+				t.Fatalf("expected ErrReauthRequired, got %v", err)
+			}
+
+			tok, err := env.DB.GetUserO365Token(uid)
+			if err != nil || tok == nil {
+				t.Fatalf("expected token row preserved, got tok=%v err=%v", tok, err)
+			}
+			if !tok.NeedsReauth || !tok.AutoSync || tok.MicrosoftEmail != "revoked@office.com" {
+				t.Errorf("unexpected token state after revocation: %+v", tok)
+			}
+			if tok.AccessToken != "" || tok.RefreshToken != "" {
+				t.Errorf("expected revoked tokens to be wiped, got access=%q refresh=%q", tok.AccessToken, tok.RefreshToken)
+			}
+			syncEvents, _ := env.DB.GetCalendarSyncEvents(uid, "2026-06-01", "2026-06-30")
+			if len(syncEvents) != 1 || syncEvents[0].O365EventID != "evt-keep" {
+				t.Errorf("expected calendar_sync_events preserved, got %+v", syncEvents)
+			}
+		})
 	}
 }

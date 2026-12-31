@@ -107,6 +107,7 @@ type State struct {
 	samlLogins    []MockSAMLLogin
 	o365UserEmail string
 	o365Tokens    int
+	o365Revoked   bool
 	o365Events    map[string]*MockO365Event
 	jiraIssues    []MockJiraIssue
 	jiraRequests  []MockJiraRequest
@@ -149,6 +150,7 @@ func (s *State) resetLocked() {
 	s.samlLogins = nil
 	s.o365UserEmail = "o365.user@office.example.com"
 	s.o365Tokens = 0
+	s.o365Revoked = false
 	s.o365Events = make(map[string]*MockO365Event)
 	s.jiraIssues = []MockJiraIssue{
 		{Project: "PRJ", Key: "PRJ-100", Summary: "Programme Modernisation 2026", DomainCC: "Data Platform", IssueType: "Epic"},
@@ -413,6 +415,22 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"email": body.Email})
 	})
 
+	mux.HandleFunc("POST /__mock/o365/revoke", func(w http.ResponseWriter, r *http.Request) {
+		revoked := true
+		if r.Body != nil {
+			var body struct {
+				Revoked *bool `json:"revoked"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err == nil && body.Revoked != nil {
+				revoked = *body.Revoked
+			}
+		}
+		state.mu.Lock()
+		state.o365Revoked = revoked
+		state.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]bool{"revoked": revoked})
+	})
+
 	// Office 365 OAuth2 + Microsoft Graph endpoints
 	mux.HandleFunc("GET /{tenant}/oauth2/v2.0/authorize", func(w http.ResponseWriter, r *http.Request) {
 		redirectURI := r.URL.Query().Get("redirect_uri")
@@ -437,8 +455,20 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 
 	mux.HandleFunc("POST /{tenant}/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		n := state.seq.Add(1)
+		grantType := r.FormValue("grant_type")
 		state.mu.Lock()
+		if grantType == "refresh_token" && state.o365Revoked {
+			state.mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error":             "invalid_grant",
+				"error_description": "AADSTS50173: The provided grant has expired due to it being revoked",
+			})
+			return
+		}
+		if grantType == "authorization_code" {
+			state.o365Revoked = false
+		}
+		n := state.seq.Add(1)
 		state.o365Tokens++
 		state.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -449,6 +479,12 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 			"refresh_token": fmt.Sprintf("mock-refresh-%d", n),
 		})
 	})
+
+	isO365Revoked := func() bool {
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+		return state.o365Revoked
+	}
 
 	mux.HandleFunc("GET /v1.0/me", func(w http.ResponseWriter, r *http.Request) {
 		if !hasBearerAuth(r) {
@@ -465,8 +501,8 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 	})
 
 	mux.HandleFunc("POST /v1.0/me/calendar/events", func(w http.ResponseWriter, r *http.Request) {
-		if !hasBearerAuth(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		if !hasBearerAuth(r) || isO365Revoked() {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"error": map[string]string{"code": "InvalidAuthenticationToken", "message": "Access token has been revoked"}})
 			return
 		}
 		var raw map[string]interface{}
@@ -483,8 +519,8 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 	})
 
 	mux.HandleFunc("PATCH /v1.0/me/calendar/events/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if !hasBearerAuth(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		if !hasBearerAuth(r) || isO365Revoked() {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"error": map[string]string{"code": "InvalidAuthenticationToken", "message": "Access token has been revoked"}})
 			return
 		}
 		id := r.PathValue("id")
@@ -506,8 +542,8 @@ func buildHTTPMux(state *State, idp *saml.IdentityProvider) http.Handler {
 	})
 
 	mux.HandleFunc("DELETE /v1.0/me/calendar/events/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if !hasBearerAuth(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		if !hasBearerAuth(r) || isO365Revoked() {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"error": map[string]string{"code": "InvalidAuthenticationToken", "message": "Access token has been revoked"}})
 			return
 		}
 		id := r.PathValue("id")

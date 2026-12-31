@@ -2,6 +2,7 @@ package o365
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -163,5 +164,129 @@ func TestSyncMonth_ComprehensiveReconciliation(t *testing.T) {
 	}
 	if atomic.LoadInt32(&deleteCalls) != 2 {
 		t.Errorf("Expected 2 total Graph DELETE calls, got %d", atomic.LoadInt32(&deleteCalls))
+	}
+}
+
+func TestSyncMonth_Graph401_RefreshesAndRetries(t *testing.T) {
+	env := testhelper.NewEnv(t)
+	uid, _ := env.DB.CreateLocalUser("cae@example.com", "CAE User", "pass")
+
+	var refreshCalls, createCalls int32
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token") {
+			atomic.AddInt32(&refreshCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"token_type":    "Bearer",
+				"access_token":  "fresh-access-token",
+				"refresh_token": "fresh-refresh-token",
+				"expires_in":    3600,
+			})
+			return
+		}
+		if r.URL.Path == "/me/calendar/events" && r.Method == http.MethodPost {
+			atomic.AddInt32(&createCalls, 1)
+			if r.Header.Get("Authorization") == "Bearer stale-access" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": map[string]string{"code": "InvalidAuthenticationToken"}})
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "evt-after-refresh"})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockServer.Close()
+
+	cfg := &Config{
+		TenantID:     "common",
+		ClientID:     "mock-client-id",
+		SecretKey:    "test-secret-32-chars-long-must-be-ok",
+		AppName:      "MyPresence",
+		GraphBaseURL: mockServer.URL,
+		LoginBaseURL: mockServer.URL,
+	}
+	client := NewClient(cfg, env.DB)
+	encAccess, _ := EncryptToken("stale-access", cfg.SecretKey)
+	encRefresh, _ := EncryptToken("valid-refresh", cfg.SecretKey)
+	_ = env.DB.SaveUserO365Token(uid, "cae@company.com", encAccess, encRefresh, time.Now().Add(1*time.Hour), true)
+
+	statuses, _ := env.DB.ListStatuses()
+	var remoteID int64
+	for _, s := range statuses {
+		if strings.Contains(strings.ToLower(s.Name), "remote") {
+			remoteID = s.ID
+			break
+		}
+	}
+	_ = env.DB.SetPresences(uid, []string{"2026-06-04"}, remoteID, "full")
+
+	rep, err := client.SyncMonth(uid, 2026, 6)
+	if err != nil {
+		t.Fatalf("expected SyncMonth to recover via forced refresh, got %v", err)
+	}
+	if rep.Created != 1 || atomic.LoadInt32(&refreshCalls) != 1 || atomic.LoadInt32(&createCalls) != 2 {
+		t.Fatalf("unexpected counts: rep=%+v refresh=%d create=%d", rep, atomic.LoadInt32(&refreshCalls), atomic.LoadInt32(&createCalls))
+	}
+	tok, _ := env.DB.GetUserO365Token(uid)
+	if tok == nil || tok.NeedsReauth {
+		t.Fatalf("expected healthy token after successful refresh, got %+v", tok)
+	}
+}
+
+func TestSyncMonth_Graph401_RefreshRevoked_MarksNeedsReauth(t *testing.T) {
+	env := testhelper.NewEnv(t)
+	uid, _ := env.DB.CreateLocalUser("revoked-cae@example.com", "Revoked CAE", "pass")
+
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token") {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":             "invalid_grant",
+				"error_description": "AADSTS50173: revoked",
+			})
+			return
+		}
+		if r.URL.Path == "/me/calendar/events" && r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": map[string]string{"code": "InvalidAuthenticationToken"}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockServer.Close()
+
+	cfg := &Config{
+		TenantID:     "common",
+		ClientID:     "mock-client-id",
+		SecretKey:    "test-secret-32-chars-long-must-be-ok",
+		AppName:      "MyPresence",
+		GraphBaseURL: mockServer.URL,
+		LoginBaseURL: mockServer.URL,
+	}
+	client := NewClient(cfg, env.DB)
+	encAccess, _ := EncryptToken("stale-access", cfg.SecretKey)
+	encRefresh, _ := EncryptToken("revoked-refresh", cfg.SecretKey)
+	_ = env.DB.SaveUserO365Token(uid, "revoked@company.com", encAccess, encRefresh, time.Now().Add(1*time.Hour), true)
+
+	statuses, _ := env.DB.ListStatuses()
+	var remoteID int64
+	for _, s := range statuses {
+		if strings.Contains(strings.ToLower(s.Name), "remote") {
+			remoteID = s.ID
+			break
+		}
+	}
+	_ = env.DB.SetPresences(uid, []string{"2026-06-05"}, remoteID, "full")
+
+	_, err := client.SyncMonth(uid, 2026, 6)
+	if !errors.Is(err, ErrReauthRequired) {
+		t.Fatalf("expected ErrReauthRequired, got %v", err)
+	}
+	tok, _ := env.DB.GetUserO365Token(uid)
+	if tok == nil || !tok.NeedsReauth || !tok.AutoSync {
+		t.Fatalf("expected needs_reauth=true and auto_sync=true, got %+v", tok)
 	}
 }

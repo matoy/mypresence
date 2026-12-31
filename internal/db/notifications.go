@@ -144,6 +144,27 @@ func (d *DB) AcknowledgeNotification(id int64, userID int64) error {
 	return err
 }
 
+// HasUnacknowledgedNotificationOfType reports whether the user already has at
+// least one unacknowledged notification of the given type.
+func (d *DB) HasUnacknowledgedNotificationOfType(userID int64, notifType string) (bool, error) {
+	dl := d.dialect
+	var count int
+	query := `SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = ? AND acknowledged = ` + dl.boolDefault(false)
+	if err := d.core.QueryRow(dl.rebind(query), userID, notifType).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// AcknowledgeNotificationsByType marks all unacknowledged notifications of the
+// given type as acknowledged for the user.
+func (d *DB) AcknowledgeNotificationsByType(userID int64, notifType string) error {
+	dl := d.dialect
+	query := `UPDATE notifications SET acknowledged = ` + dl.boolDefault(true) + `, acknowledged_at = ` + dl.now() + ` WHERE user_id = ? AND type = ? AND acknowledged = ` + dl.boolDefault(false)
+	_, err := d.core.Exec(dl.rebind(query), userID, notifType)
+	return err
+}
+
 // GetUserNotificationLogs returns all notifications (acknowledged and unacknowledged) for a user, newest first.
 func (d *DB) GetUserNotificationLogs(userID int64, since time.Time) ([]models.Notification, error) {
 	dl := d.dialect

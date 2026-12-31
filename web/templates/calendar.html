@@ -87,6 +87,7 @@
             <div class="border-t border-gray-100 sm:border-t-0 sm:border-l sm:pl-6 pt-3 sm:pt-0 flex flex-col justify-center"
                  x-data="{
                      connected: {{if .O365Connected}}true{{else}}false{{end}},
+                     needsReauth: {{if .O365NeedsReauth}}true{{else}}false{{end}},
                      email: '{{.O365Email}}',
                      autoSync: {{if .O365AutoSync}}true{{else}}false{{end}},
                      syncing: false,
@@ -107,7 +108,7 @@
                          }
                      },
                      async syncNow() {
-                         if (!this.connected) {
+                         if (!this.connected || this.needsReauth) {
                              const ret = window.location.pathname + window.location.search;
                              window.location.href = '/auth/o365/connect?return_to=' + encodeURIComponent(ret);
                              return;
@@ -123,6 +124,7 @@
                              });
                              const data = await resp.json().catch(() => ({}));
                              if (resp.ok) {
+                                 this.needsReauth = false;
                                  let parts = [];
                                  if (data.created > 0) parts.push(data.created + ' ' + ((typeof _t !== 'undefined' && _t['o365.created']) || 'créé(s)'));
                                  if (data.updated > 0) parts.push(data.updated + ' ' + ((typeof _t !== 'undefined' && _t['o365.updated']) || 'mis à jour'));
@@ -132,6 +134,10 @@
                                  } else {
                                      this.syncMsg = ((typeof _t !== 'undefined' && _t['o365.sync_success']) || 'Synchronisé : ') + parts.join(', ');
                                  }
+                             } else if (resp.status === 401 || data.needs_reauth) {
+                                 this.connected = false;
+                                 this.needsReauth = true;
+                                 this.syncErr = data.error || ((typeof _t !== 'undefined' && _t['o365.reauth_message']) || 'Votre autorisation Outlook a expiré ou a été révoquée.');
                              } else {
                                  this.syncErr = data.error || ((typeof _t !== 'undefined' && _t['o365.sync_error']) || 'Erreur de synchronisation');
                              }
@@ -158,16 +164,17 @@
                  }">
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="button" @click="syncNow()" :disabled="syncing"
+                            :data-o365-state="needsReauth ? 'reauth' : (connected ? 'connected' : 'disconnected')"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition"
-                            :class="connected ? 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200' : 'bg-primary text-white hover:opacity-90'">
+                            :class="needsReauth ? 'bg-amber-500 text-white hover:bg-amber-600' : (connected ? 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200' : 'bg-primary text-white hover:opacity-90')">
                         <svg class="h-4 w-4" :class="syncing ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                   d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                         </svg>
-                        <span x-text="syncing ? ((typeof _t !== 'undefined' && _t['o365.syncing']) || 'Synchronisation...') : (connected ? ((typeof _t !== 'undefined' && _t['o365.sync_button']) || 'Synchroniser Outlook') : ((typeof _t !== 'undefined' && _t['o365.connect_button']) || 'Connecter & Synchroniser Outlook'))"></span>
+                        <span x-text="syncing ? ((typeof _t !== 'undefined' && _t['o365.syncing']) || 'Synchronisation...') : (needsReauth ? ((typeof _t !== 'undefined' && _t['o365.reconnect_button']) || 'Reconnecter Outlook') : (connected ? ((typeof _t !== 'undefined' && _t['o365.sync_button']) || 'Synchroniser Outlook') : ((typeof _t !== 'undefined' && _t['o365.connect_button']) || 'Connecter & Synchroniser Outlook')))"></span>
                     </button>
 
-                    <template x-if="connected">
+                    <template x-if="connected && !needsReauth">
                         <label class="inline-flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer ml-1 select-none"
                                :title="(typeof _t !== 'undefined' && _t['o365.auto_sync_desc']) || 'Synchronise automatiquement les déclarations au fil de l\'eau'">
                             <input type="checkbox" x-model="autoSync" @change="toggleAuto()"
@@ -180,7 +187,14 @@
                 <div class="mt-1">
                     <p x-show="syncMsg" x-text="syncMsg" class="text-xs text-emerald-600 font-medium" x-cloak></p>
                     <p x-show="syncErr" x-text="syncErr" class="text-xs text-red-600 font-medium" x-cloak></p>
-                    <template x-if="connected && !syncMsg && !syncErr">
+                    <template x-if="needsReauth && !syncErr">
+                        <p class="text-[11px] text-amber-700 font-medium truncate max-w-[260px]"
+                           :title="(typeof _t !== 'undefined' && _t['o365.reauth_message']) || ''">
+                            <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 mr-1"></span>
+                            <span x-text="(typeof _t !== 'undefined' && _t['o365.reauth_badge']) || 'Session expirée — reconnexion requise'"></span>
+                        </p>
+                    </template>
+                    <template x-if="connected && !needsReauth && !syncMsg && !syncErr">
                         <p class="text-[11px] text-gray-400 truncate max-w-[220px]" :title="email">
                             <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1"></span>
                             <span x-text="email"></span>

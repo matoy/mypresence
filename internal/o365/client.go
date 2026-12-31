@@ -26,7 +26,43 @@ const (
 	defaultGraphBase = "https://graph.microsoft.com/v1.0"
 	defaultLoginBase = "https://login.microsoftonline.com"
 	graphScopes      = "openid profile offline_access Calendars.ReadWrite"
+
+	// NotifTypeO365Reauth is the notification type emitted when background auto-sync
+	// discovers that the user's OAuth session has expired or been revoked.
+	NotifTypeO365Reauth = "o365_reauth"
 )
+
+var (
+	// ErrReauthRequired indicates the user must re-authenticate with Microsoft Entra ID.
+	ErrReauthRequired = errors.New("o365 re-authentication required")
+	// ErrUnauthorized indicates Microsoft Graph returned HTTP 401 for the access token.
+	ErrUnauthorized = errors.New("o365 unauthorized")
+)
+
+var reauthErrorTokens = []string{
+	"invalid_grant",
+	"interaction_required",
+	"consent_required",
+	"invalid_token",
+	"unauthorized_client",
+	"aadsts50173",
+	"aadsts700082",
+	"aadsts70008",
+	"aadsts50076",
+	"aadsts65001",
+	"aadsts50079",
+	"aadsts53003",
+}
+
+func isReauthOAuthError(errCode, errDesc string) bool {
+	hay := strings.ToLower(errCode + " " + errDesc)
+	for _, tok := range reauthErrorTokens {
+		if strings.Contains(hay, tok) {
+			return true
+		}
+	}
+	return false
+}
 
 // Config holds Office 365 configuration for the Microsoft Graph client.
 type Config struct {
@@ -246,6 +282,7 @@ func (c *Client) ExchangeCode(code, state string) (int64, string, *models.UserO3
 	if err := c.db.SaveUserO365Token(userID, msEmail, encAccess, encRefresh, expiry, autoSync); err != nil {
 		return 0, "", nil, fmt.Errorf("save tokens to db: %w", err)
 	}
+	_ = c.db.AcknowledgeNotificationsByType(userID, NotifTypeO365Reauth)
 
 	tokenRec, err := c.db.GetUserO365Token(userID)
 	if err != nil {
@@ -297,6 +334,16 @@ func (c *Client) fetchMicrosoftEmail(accessToken string) (string, error) {
 // GetValidAccessToken returns a decrypted access token for the given user,
 // refreshing it automatically via Microsoft OAuth if expired or close to expiry.
 func (c *Client) GetValidAccessToken(userID int64) (string, error) {
+	return c.getAccessToken(userID, false)
+}
+
+// ForceRefreshAccessToken bypasses the local expiry check and refreshes the
+// user's access token immediately (e.g. after a Graph HTTP 401 caused by CAE revocation).
+func (c *Client) ForceRefreshAccessToken(userID int64) (string, error) {
+	return c.getAccessToken(userID, true)
+}
+
+func (c *Client) getAccessToken(userID int64, forceRefresh bool) (string, error) {
 	tokRec, err := c.db.GetUserO365Token(userID)
 	if err != nil {
 		return "", err
@@ -304,16 +351,23 @@ func (c *Client) GetValidAccessToken(userID int64) (string, error) {
 	if tokRec == nil {
 		return "", errors.New("o365 account not connected")
 	}
-
-	// If token expires in more than 4 minutes, use existing
-	if time.Until(tokRec.TokenExpiry) > 4*time.Minute {
-		return DecryptToken(tokRec.AccessToken, c.cfg.SecretKey)
+	if tokRec.NeedsReauth {
+		return "", ErrReauthRequired
 	}
 
-	// Token expired or about to expire -> refresh it
+	// If token expires in more than 4 minutes and refresh isn't forced, use existing
+	if !forceRefresh && time.Until(tokRec.TokenExpiry) > 4*time.Minute && tokRec.AccessToken != "" {
+		dec, err := DecryptToken(tokRec.AccessToken, c.cfg.SecretKey)
+		if err == nil && dec != "" {
+			return dec, nil
+		}
+	}
+
+	// Token expired, missing, or revoked -> refresh it
 	decRefresh, err := DecryptToken(tokRec.RefreshToken, c.cfg.SecretKey)
 	if err != nil || decRefresh == "" {
-		return "", errors.New("refresh token missing or cannot be decrypted")
+		_ = c.db.MarkUserO365NeedsReauth(userID)
+		return "", fmt.Errorf("%w: refresh token missing or cannot be decrypted", ErrReauthRequired)
 	}
 
 	tokenEndpoint := fmt.Sprintf("%s/%s/oauth2/v2.0/token", strings.TrimRight(c.cfg.LoginBaseURL, "/"), c.cfg.TenantID)
@@ -346,9 +400,11 @@ func (c *Client) GetValidAccessToken(userID int64) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		var errResp tokenResponse
 		_ = json.Unmarshal(body, &errResp)
-		// If refresh token is revoked or invalid, disconnect
-		if strings.Contains(errResp.Error, "invalid_grant") {
-			_ = c.db.DeleteUserO365Token(userID)
+		// If refresh token is revoked, expired, or requires user interaction,
+		// mark needs_reauth while keeping auto_sync and calendar_sync_events intact.
+		if isReauthOAuthError(errResp.Error, errResp.ErrorDesc) || resp.StatusCode == http.StatusUnauthorized {
+			_ = c.db.MarkUserO365NeedsReauth(userID)
+			return "", fmt.Errorf("%w: refresh error (HTTP %d): %s - %s", ErrReauthRequired, resp.StatusCode, errResp.Error, errResp.ErrorDesc)
 		}
 		return "", fmt.Errorf("refresh error (HTTP %d): %s - %s", resp.StatusCode, errResp.Error, errResp.ErrorDesc)
 	}
@@ -463,6 +519,9 @@ func (c *Client) CreateEvent(accessToken string, evt Event) (string, error) {
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		return "", fmt.Errorf("%w: create event (HTTP 401): %s", ErrUnauthorized, string(respBody))
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("create event (HTTP %d): %s", resp.StatusCode, string(respBody))
 	}
@@ -495,6 +554,9 @@ func (c *Client) UpdateEvent(accessToken string, eventID string, evt Event) erro
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: update event (HTTP 401): %s", ErrUnauthorized, string(respBody))
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		return sql.ErrNoRows // Sentinel for caller to handle 404 (event deleted in Outlook)
 	}
@@ -522,6 +584,9 @@ func (c *Client) DeleteEvent(accessToken string, eventID string) error {
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: delete event (HTTP 401): %s", ErrUnauthorized, string(respBody))
+	}
 	// If already deleted in Outlook (404) or successfully deleted (204 / 200), treat as success
 	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotFound {
 		return nil

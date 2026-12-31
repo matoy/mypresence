@@ -570,10 +570,11 @@ access_token %s NOT NULL,
 refresh_token %s NOT NULL,
 token_expiry %s NOT NULL,
 auto_sync %s NOT NULL DEFAULT %s,
+needs_reauth %s NOT NULL DEFAULT %s,
 created_at %s DEFAULT CURRENT_TIMESTAMP,
 updated_at %s DEFAULT CURRENT_TIMESTAMP,
 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-`, ai, dl.varcharType(255), text, text, dt, bool_, dl.boolDefault(false), dt, dt)),
+`, ai, dl.varcharType(255), text, text, dt, bool_, dl.boolDefault(false), bool_, dl.boolDefault(false), dt, dt)),
 	}
 
 	for _, stmt := range stmts {
@@ -602,6 +603,7 @@ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	d.core.Exec(dl.rebind(dl.addColumnIfNotExists("teams", "presence_reminder_days", "INT NOT NULL DEFAULT 0")))                                                //nolint:errcheck
 	d.core.Exec(dl.rebind(dl.addColumnIfNotExists("teams", "remind_activity", fmt.Sprintf("%s NOT NULL DEFAULT %s", bool_, dl.boolDefault(false)))))          //nolint:errcheck
 	d.core.Exec(dl.rebind(dl.addColumnIfNotExists("teams", "activity_reminder_days", "INT NOT NULL DEFAULT 0")))                                                //nolint:errcheck
+	d.core.Exec(dl.rebind(dl.addColumnIfNotExists("user_o365_tokens", "needs_reauth", fmt.Sprintf("%s NOT NULL DEFAULT %s", bool_, dl.boolDefault(false)))))   //nolint:errcheck
 
 	// Migrate legacy team_leader role users into team_leaders table and clean up users.role
 	if rows, err := d.core.Query(`SELECT u.id, ut.team_id FROM users u JOIN user_teams ut ON u.id = ut.user_id WHERE u.role LIKE '%team_leader%'`); err == nil {
